@@ -2,7 +2,7 @@ import type { ConnectorKind, Entity, Vec3 } from "./types";
 import { CONNECTOR_LABEL } from "./types";
 import { barMid, snapAngle } from "./lib/geometry";
 import { dist } from "./lib/math";
-import { snapEndToFace, snapToMatingFace } from "./lib/align";
+import { negativeFromFace, snapEndToFace, snapToMatingFace } from "./lib/align";
 import {
   autoInnerConnectors,
   findRichJoints,
@@ -106,6 +106,8 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   if (tool === "length") {
     const fromFace = !!s.hoverFace;
     if (params.lengthMode === "axis") {
+      const negative = negativeFromFace(params.axis, s.hoverFace?.normal, params.negative);
+      if (negative !== params.negative) s.setParams({ negative });
       const bar = placeAxisBar({
         series,
         finish,
@@ -113,7 +115,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
         axis: params.axis,
         length: params.length,
         outer: params.outerAlign,
-        negative: params.negative,
+        negative,
         prealigned: fromFace,
       });
       commitWithAutos([bar.id], [bar]);

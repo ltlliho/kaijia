@@ -2,7 +2,7 @@ import { Grid, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { collectFaces, placementOnFace, raycastProfileFaces } from "../lib/align";
+import { axisDirFromFace, collectFaces, placementOnFace, raycastProfileFaces } from "../lib/align";
 import { connectorFits, findRichJoints } from "../lib/connectors";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
@@ -14,7 +14,7 @@ import { handleSceneClick } from "../tools";
 import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
 import { MoveGizmo } from "./Gizmo";
-import { DrawFields, HudOverlay, HudProjector } from "./Hud";
+import { HudOverlay, HudProjector } from "./Hud";
 import { SnapPlanes } from "./SnapPlanes";
 import type { ProfileBar, ProfileFace, Vec3 } from "../types";
 
@@ -53,7 +53,6 @@ export function Viewport() {
         開架
       </div>
       <HudOverlay />
-      <DrawFields />
     </div>
   );
 }
@@ -119,7 +118,7 @@ function SceneBody() {
 
   const drawingDir = (faceNormal: Vec3): Vec3 => {
     if (tool === "length" && params.lengthMode === "axis") {
-      return params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
+      return axisDirFromFace(params.axis, params.negative, faceNormal);
     }
     if (tool === "length" && params.lengthMode === "points" && draft?.tool === "length" && draft.start) {
       return alignedAxis(params.axis);
@@ -324,6 +323,7 @@ function SceneBody() {
 function DraftGhost() {
   const draft = useAppStore((s) => s.draft);
   const hover = useAppStore((s) => s.hoverPoint);
+  const hoverFace = useAppStore((s) => s.hoverFace);
   const params = useAppStore((s) => s.params);
   const tool = useAppStore((s) => s.tool);
   const series = useAppStore((s) => s.series);
@@ -368,9 +368,8 @@ function DraftGhost() {
     );
   }
   if ((tool === "length" && params.lengthMode === "axis") && hover) {
-    const dir = params.axis === "x" ? [1, 0, 0] : params.axis === "y" ? [0, 1, 0] : [0, 0, 1];
-    const sign = params.negative ? -1 : 1;
-    const b = add(hover, scale(dir as Vec3, params.length * sign));
+    const dir = axisDirFromFace(params.axis, params.negative, hoverFace?.normal);
+    const b = add(hover, scale(dir, params.length));
     return <GhostLine a={hover} b={b} />;
   }
   if (tool === "box" && hover) {

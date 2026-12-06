@@ -1,5 +1,7 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { ToolId } from "../types";
+import { negativeFromFace } from "../lib/align";
+import { dist } from "../lib/math";
 import { useAppStore } from "../store";
 import { finishFreeDraw, placeBoxAtOrigin } from "../tools";
 
@@ -21,7 +23,30 @@ export function ToolDock() {
   const params = useAppStore((s) => s.params);
   const setParams = useAppStore((s) => s.setParams);
   const setTool = useAppStore((s) => s.setTool);
-  const paramsUi = renderParams(tool, params, setParams);
+  const hoverFace = useAppStore((s) => s.hoverFace);
+  const hover = useAppStore((s) => s.hoverPoint);
+  const draft = useAppStore((s) => s.draft);
+  const paramsUi = renderParams(tool, params, setParams, hoverFace, hover, draft);
+
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== "Tab") return;
+      const t = useAppStore.getState().tool;
+      if (t !== "length" && t !== "free") return;
+      const a = document.getElementById("kaijia-dock-length");
+      const b = document.getElementById("kaijia-dock-height");
+      if (!a || !b) return;
+      const el = ev.target as HTMLElement | null;
+      if (el && el !== a && el !== b && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT")) {
+        return;
+      }
+      ev.preventDefault();
+      if (document.activeElement === a) b.focus();
+      else a.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   return (
     <div className="tool-dock">
@@ -55,54 +80,65 @@ function renderParams(
   tool: ToolId,
   params: ReturnType<typeof useAppStore.getState>["params"],
   setParams: (p: Partial<typeof params>) => void,
+  hoverFace: ReturnType<typeof useAppStore.getState>["hoverFace"],
+  hover: ReturnType<typeof useAppStore.getState>["hoverPoint"],
+  draft: ReturnType<typeof useAppStore.getState>["draft"],
 ) {
   if (tool === "select") return null;
   if (tool === "length") {
+    const autoNeg = negativeFromFace(params.axis, hoverFace?.normal, params.negative);
+    let live: number | null = null;
+    if (params.lengthMode === "points" && draft?.tool === "length" && draft.start && hover) {
+      live = dist(draft.start, hover);
+    }
     return (
-      <div className="param-row">
-        <Field label="長度 mm">
-          <Num id="kaijia-dock-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
-        </Field>
-        <Field label="標高 mm">
-          <Num id="kaijia-dock-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
-        </Field>
-        <Field label="方式">
-          <select
-            value={params.lengthMode}
-            onChange={(e) => setParams({ lengthMode: e.target.value as "axis" | "points" })}
-          >
-            <option value="axis">沿軸</option>
-            <option value="points">兩點</option>
-          </select>
-        </Field>
-        {params.lengthMode === "axis" && (
-          <>
-            <Field label="軸">
-              <select value={params.axis} onChange={(e) => setParams({ axis: e.target.value as "x" | "y" | "z" })}>
-                <option value="x">X 橫</option>
-                <option value="y">Y 立柱</option>
-                <option value="z">Z 深</option>
-              </select>
-            </Field>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={params.negative}
-                onChange={(e) => setParams({ negative: e.target.checked })}
-              />
-              反向
-            </label>
-          </>
-        )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={params.outerAlign}
-            onChange={(e) => setParams({ outerAlign: e.target.checked })}
-          />
-          外角對齊
-        </label>
-        <span className="hint-inline">畫面上的標高為離地（Y＝0）高度；可貼齊既有型材端點。</span>
+      <div className="param-stack">
+        <div className="param-row">
+          <Field label="長度 mm">
+            <Num id="kaijia-dock-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
+          </Field>
+          <Field label="標高 mm">
+            <Num id="kaijia-dock-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
+          </Field>
+          <Field label="方式">
+            <select
+              value={params.lengthMode}
+              onChange={(e) => setParams({ lengthMode: e.target.value as "axis" | "points" })}
+            >
+              <option value="axis">沿軸</option>
+              <option value="points">兩點</option>
+            </select>
+          </Field>
+          {params.lengthMode === "axis" && (
+            <>
+              <Field label="軸">
+                <select value={params.axis} onChange={(e) => setParams({ axis: e.target.value as "x" | "y" | "z" })}>
+                  <option value="x">X 橫</option>
+                  <option value="y">Y 立柱</option>
+                  <option value="z">Z 深</option>
+                </select>
+              </Field>
+              <label className="check" title="貼住型材面時會自動向外伸出">
+                <input
+                  type="checkbox"
+                  checked={autoNeg}
+                  onChange={(e) => setParams({ negative: e.target.checked })}
+                />
+                反向
+              </label>
+            </>
+          )}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={params.outerAlign}
+              onChange={(e) => setParams({ outerAlign: e.target.checked })}
+            />
+            外角對齊
+          </label>
+          {live != null && <span className="live-chip">目前 {live.toFixed(1)} mm</span>}
+        </div>
+        <p className="hint-inline">標高為離地（Y＝0）。貼面時自動向外伸出。Tab 切換長度／標高。</p>
       </div>
     );
   }
@@ -168,10 +204,10 @@ function renderParams(
     return (
       <div className="param-row">
         <Field label="長度 mm">
-          <Num id="kaijia-free-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
+          <Num id="kaijia-dock-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
         </Field>
         <Field label="標高 mm">
-          <Num id="kaijia-free-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
+          <Num id="kaijia-dock-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
         </Field>
         <span className="hint-inline">連續點選端點，每段貼齊既有面。Enter 結束。Tab 切換長度／標高。</span>
         <button type="button" className="text-btn" onClick={() => finishFreeDraw()}>

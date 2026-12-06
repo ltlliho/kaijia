@@ -22,7 +22,8 @@ const KEY_TOOLS: Record<string, ToolId> = {
 
 function EmptyHint() {
   const n = useAppStore((s) => s.entities.length);
-  if (n > 0) return null;
+  const tool = useAppStore((s) => s.tool);
+  if (n > 0 || tool !== "select") return null;
   return (
     <p className="empty-note">
       從單支型材、矩形框架或箱體骨架開始。亦可於頂列載入 1250 × 1800 × 400 的開放鋁櫃範例。
