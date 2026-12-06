@@ -106,7 +106,7 @@ export const SERIES_LABEL: Record<Series, string> = {
 };
 
 export const CONNECTOR_LABEL: Record<ConnectorKind, string> = {
-  "inner-corner": "內角碼",
+  "inner-corner": "內置角槽",
   "outer-corner": "外角碼",
   "end-2way": "雙通端面",
   "end-3way": "三通端面",

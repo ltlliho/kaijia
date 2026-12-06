@@ -206,14 +206,14 @@ function renderParams(
             value={params.connectorKind}
             onChange={(e) => setParams({ connectorKind: e.target.value as typeof params.connectorKind })}
           >
-            <option value="inner-corner">內角碼</option>
+            <option value="inner-corner">內置角槽</option>
             <option value="outer-corner">外角碼</option>
             <option value="end-2way">雙通端面</option>
             <option value="end-3way">三通端面</option>
           </select>
         </Field>
         <span className="hint-inline">
-          先選種類，再點接點或面。約 90° 的 L／T 接點可放角碼；雙通需兩支端面，三通需三支。端面接頭會自動縮短型材，不留空隙。
+          先選種類，再點接點或面。約 90° 的 L／T 接點可放內置角槽（坐入兩槽中線）；雙通需兩支端面，三通需三支。端面接頭會自動縮短型材，不留空隙。
         </span>
       </div>
     );

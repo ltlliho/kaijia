@@ -49,7 +49,7 @@ export function computeBom(entities: Entity[]): BomRow[] {
             ? "雙通端面"
             : e.type === "end-3way"
               ? "三通端面"
-              : "內角碼";
+              : "內置角槽";
       add(`c:${e.series}:${e.type}:${e.finish}`, {
         name: `${e.series} ${label}`,
         spec: `${e.series}／幾何示意`,

@@ -1,4 +1,5 @@
 import type { Entity } from "../types";
+import { connectorPose, findRichJoints, nearestRichJoint } from "./connectors";
 import { makeBar, makeConnector, makeFoot, makePanel } from "./construction";
 import { seriesSize } from "./geometry";
 
@@ -97,7 +98,9 @@ export function buildOpenCabinetExample(): { name: string; entities: Entity[] } 
   shelf(600, 1250, 1300 + S + 18);
   shelf(910, 1250, 1450 + S + 18);
 
-  // A handful of inner brackets at the outer box corners so the tool is visible.
+  // A handful of 內置角槽 at the outer box corners, seated in both T-slots.
+  const bars = entities.filter((e): e is Extract<Entity, { kind: "profile" }> => e.kind === "profile");
+  const joints = findRichJoints(bars);
   const corners: Vec3[] = [
     [S, 40 + S, S],
     [W - S, 40 + S, S],
@@ -109,7 +112,10 @@ export function buildOpenCabinetExample(): { name: string; entities: Entity[] } 
     [W - S, H - S, D - S],
   ];
   for (const p of corners) {
-    entities.push(makeConnector(series, finish, p, [[1, 0, 0], [0, 1, 0]]));
+    const joint = nearestRichJoint(joints, p, 90);
+    if (!joint) continue;
+    const pose = connectorPose("inner-corner", joint, bars);
+    entities.push(makeConnector(series, finish, pose.position, pose.axes, "inner-corner"));
   }
 
   return { name: "開放鋁櫃 初稿", entities };
