@@ -44,6 +44,12 @@ export function normalize(a: Vec3): Vec3 {
   return [a[0] / l, a[1] / l, a[2] / l];
 }
 
+/** Component of `v` perpendicular to `axis`. */
+export function reject(v: Vec3, axis: Vec3): Vec3 {
+  const n = normalize(axis);
+  return sub(v, scale(n, dot(v, n)));
+}
+
 export function roundMm(n: number): number {
   return Math.round(n);
 }

@@ -7,6 +7,7 @@ import {
   barQuaternion,
   endCubeGeometry,
   finishParams,
+  innerSlotGeometry,
   lBracketGeometry,
   profileGeometry,
   seriesSize,
@@ -114,7 +115,8 @@ function ConnectorMesh({
   const quat = connectorBasis(item);
   const mat = finishParams(item.finish);
   const color = selected ? SELECT : mat.color;
-  const lGeo = useMemo(() => lBracketGeometry(item.series), [item.series]);
+  const innerGeo = useMemo(() => innerSlotGeometry(item.series), [item.series]);
+  const outerGeo = useMemo(() => lBracketGeometry(item.series), [item.series]);
   const cubeGeo = useMemo(
     () => endCubeGeometry(item.series, item.type === "end-3way" ? 3 : 2),
     [item.series, item.type],
@@ -150,7 +152,7 @@ function ConnectorMesh({
     );
   }
 
-  const geo = lGeo;
+  const geo = item.type === "outer-corner" ? outerGeo : innerGeo;
   return (
     <group position={item.position} quaternion={quat} onClick={pick}>
       <mesh geometry={geo} castShadow>

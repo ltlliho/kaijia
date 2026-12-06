@@ -1,13 +1,48 @@
 import * as THREE from "three";
 import type { Finish, ProfileBar, Series, Vec3 } from "../types";
 import { SERIES_SIZE } from "../types";
-import { add, axisVec, dist, majorAxis, normalize, orthonormal, scale, sub } from "./math";
+import { add, axisVec, clamp, dist, dot, majorAxis, normalize, orthonormal, scale, sub } from "./math";
 
 const shapeCache = new Map<number, THREE.Shape>();
 const geoCache = new Map<string, THREE.ExtrudeGeometry>();
 
 export function seriesSize(series: Series): number {
   return SERIES_SIZE[series];
+}
+
+/** T-slot cavity used by 內置角槽 (shape reference only). */
+export function slotMetrics(series: Series): {
+  size: number;
+  opening: number;
+  depth: number;
+  thickness: number;
+  width: number;
+  leg: number;
+  holeR: number;
+  floorFromCenter: number;
+} {
+  const size = seriesSize(series);
+  const k = size / 40;
+  const opening = 8.2 * k;
+  const depth = 10.6 * k;
+  const thickness = Math.max(2.0, 2.6 * k);
+  return {
+    size,
+    opening,
+    depth,
+    thickness,
+    width: opening * 0.9,
+    leg: 30 * k,
+    holeR: Math.max(1.5, 2.1 * k),
+    floorFromCenter: size / 2 - depth,
+  };
+}
+
+export function closestPointOnBar(bar: ProfileBar, p: Vec3): Vec3 {
+  const d = barDir(bar);
+  const L = dist(bar.start, bar.end);
+  const t = clamp(dot(sub(p, bar.start), d), 0, L);
+  return add(bar.start, scale(d, t));
 }
 
 export function finishParams(finish: Finish): {
@@ -222,7 +257,39 @@ function plateWithHoles(w: number, h: number, t: number, holes: { x: number; y: 
   return geo;
 }
 
-/** L-plate inspired by a generic Euro inner/outer corner bracket (not a vendor SKU). */
+/**
+ * In-slot L plate (內置角槽): narrow enough to sit in both T-slots,
+ * centred on the slot, original procedural mesh only.
+ */
+export function innerSlotGeometry(series: Series): THREE.BufferGeometry {
+  const key = `slot:${series}`;
+  const hit = bracketCache.get(key);
+  if (hit) return hit.clone();
+
+  const m = slotMetrics(series);
+  const { width, thickness: t, leg, holeR } = m;
+  const holes = [
+    { x: leg * 0.32, y: width / 2, r: holeR },
+    { x: leg * 0.68, y: width / 2, r: holeR },
+  ];
+
+  const g1 = plateWithHoles(leg, width, t, holes);
+  g1.rotateX(-Math.PI / 2);
+  g1.translate(0, 0, width / 2);
+
+  const g2 = plateWithHoles(leg, width, t, holes);
+  g2.rotateX(-Math.PI / 2);
+  g2.translate(0, 0, width / 2);
+  g2.rotateZ(Math.PI / 2);
+  g2.translate(t, 0, 0);
+
+  const merged = mergeGeometries([g1, g2]);
+  merged.computeVertexNormals();
+  bracketCache.set(key, merged);
+  return merged.clone();
+}
+
+/** Face-mounted outer L-plate (外角碼). */
 export function lBracketGeometry(series: Series): THREE.BufferGeometry {
   const key = `lb:${series}`;
   const hit = bracketCache.get(key);

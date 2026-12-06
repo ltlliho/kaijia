@@ -1,8 +1,8 @@
 import type { Connector, ConnectorKind, Entity, Finish, ProfileBar, Series, Vec3 } from "../types";
 import { CONNECTOR_LABEL } from "../types";
 import { makeConnector } from "./construction";
-import { barAABB, barDir, seriesSize } from "./geometry";
-import { add, dist, isPerpendicular, majorAxis, normalize, scale } from "./math";
+import { barAABB, barDir, barMid, closestPointOnBar, seriesSize, slotMetrics } from "./geometry";
+import { add, dist, dot, isPerpendicular, len, majorAxis, normalize, reject, scale, sub } from "./math";
 
 export interface JointMember {
   barId: string;
@@ -179,6 +179,69 @@ function inwardFromMember(bar: ProfileBar, member: JointMember): Vec3 {
   return member.atStart ? barDir(bar) : scale(barDir(bar), -1);
 }
 
+function alongBarInside(bar: ProfileBar, origin: Vec3): Vec3 {
+  const d = barDir(bar);
+  return dot(sub(barMid(bar), origin), d) >= 0 ? d : scale(d, -1);
+}
+
+/**
+ * Outward normal of the T-slot face on `bar` that looks toward the other
+ * member's body (the inner 90°), so the plate sits 固定在中間 of both slots.
+ */
+function slotFaceNormal(bar: ProfileBar, other: ProfileBar, jointPos: Vec3): Vec3 {
+  const d = barDir(bar);
+  const p = closestPointOnBar(bar, jointPos);
+  let n = reject(sub(barMid(other), p), d);
+  if (len(n) < 1) n = reject(sub(closestPointOnBar(other, jointPos), p), d);
+  if (len(n) < 0.1) n = reject([0, 1, 0], d);
+  if (len(n) < 0.1) n = reject([1, 0, 0], d);
+  return normalize(n);
+}
+
+function slotFloorOrigin(alongA: Vec3, alongB: Vec3, nA: Vec3, nB: Vec3, floor: number): Vec3 {
+  const origin: Vec3 = [0, 0, 0];
+  for (const i of [0, 1, 2] as const) {
+    const aFace = Math.abs(nA[i]) > 0.75;
+    const bFace = Math.abs(nB[i]) > 0.75;
+    if (aFace) origin[i] = alongA[i] + nA[i] * floor;
+    else if (bFace) origin[i] = alongB[i] + nB[i] * floor;
+    else origin[i] = (alongA[i] + alongB[i]) / 2;
+  }
+  return origin;
+}
+
+function innerSlotPose(
+  joint: RichJoint,
+  bars: ProfileBar[],
+): { position: Vec3; axes: Vec3[] } {
+  const mA = joint.members[0];
+  const mB = joint.members[1] ?? joint.members[0];
+  const barA = bars.find((b) => b.id === mA.barId);
+  const barB = bars.find((b) => b.id === mB.barId);
+  if (!barA || !barB) {
+    return { position: joint.position, axes: joint.axes.slice(0, 2) };
+  }
+
+  const floor = slotMetrics(joint.series).floorFromCenter;
+  const alongA = closestPointOnBar(barA, joint.position);
+  const alongB = closestPointOnBar(barB, joint.position);
+  const nA = slotFaceNormal(barA, barB, joint.position);
+  let nB = slotFaceNormal(barB, barA, joint.position);
+
+  // If both normals ended up parallel (T-joint end-on), take ± the other bar dir.
+  if (Math.abs(dot(nA, nB)) > 0.85) {
+    nB = alongBarInside(barA, alongB);
+    nB = reject(nB, barDir(barB));
+    nB = normalize(nB);
+  }
+
+  const origin = slotFloorOrigin(alongA, alongB, nA, nB, floor);
+
+  const ax0 = alongBarInside(barA, origin);
+  const ax1 = alongBarInside(barB, origin);
+  return { position: origin, axes: [ax0, ax1] };
+}
+
 export function connectorPose(
   kind: ConnectorKind,
   joint: RichJoint,
@@ -194,15 +257,16 @@ export function connectorPose(
   }
   while (axes.length < 2) axes.push(joint.axes[axes.length] ?? [1, 0, 0]);
 
-  if (kind === "inner-corner" || kind === "outer-corner") {
+  if (kind === "inner-corner") {
+    return innerSlotPose(joint, bars);
+  }
+
+  if (kind === "outer-corner") {
     const a = axes[0];
     const b = axes[1];
     const inset = S * 0.22;
-    const position = add(joint.position, scale(add(a, b), kind === "outer-corner" ? -inset : inset));
-    if (kind === "outer-corner") {
-      return { position, axes: [scale(a, -1), scale(b, -1)] };
-    }
-    return { position, axes: [a, b] };
+    const position = add(joint.position, scale(add(a, b), -inset));
+    return { position, axes: [scale(a, -1), scale(b, -1)] };
   }
 
   return { position: joint.position, axes };

@@ -336,7 +336,7 @@ export function entityLabel(entity: Entity): string {
     case "profile":
       return `型材 ${entity.series} · ${Math.round(barLength(entity))} mm`;
     case "connector":
-      return `${entity.series} ${CONNECTOR_LABEL[entity.type] ?? "角碼"}`;
+      return `${entity.series} ${CONNECTOR_LABEL[entity.type] ?? "內置角槽"}`;
     case "panel":
       return `層板 ${Math.round(entity.max[0] - entity.min[0])}×${Math.round(entity.max[2] - entity.min[2])}`;
     case "foot":

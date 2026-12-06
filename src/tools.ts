@@ -261,5 +261,5 @@ function labelKind(kind: string): string {
   if (kind === "outer-corner") return "外角碼";
   if (kind === "end-2way") return "雙通端面";
   if (kind === "end-3way") return "三通端面";
-  return "內角碼";
+  return "內置角槽";
 }
