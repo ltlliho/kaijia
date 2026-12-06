@@ -6,6 +6,8 @@ export type Axis = "x" | "y" | "z";
 export type Plane = "xz" | "xy" | "yz";
 export type PanelMaterial = "wood" | "acrylic";
 
+export type ConnectorKind = "inner-corner" | "outer-corner" | "end-2way" | "end-3way";
+
 export type ToolId =
   | "select"
   | "length"
@@ -30,11 +32,11 @@ export interface ProfileBar {
 export interface Connector {
   id: string;
   kind: "connector";
-  type: "inner-corner";
+  type: ConnectorKind;
   series: Series;
   finish: Finish;
   position: Vec3;
-  axes: [Vec3, Vec3];
+  axes: Vec3[];
 }
 
 export interface Panel {
@@ -101,6 +103,13 @@ export const SERIES_LABEL: Record<Series, string> = {
   2020: "2020",
   3030: "3030",
   4040: "4040",
+};
+
+export const CONNECTOR_LABEL: Record<ConnectorKind, string> = {
+  "inner-corner": "內角碼",
+  "outer-corner": "外角碼",
+  "end-2way": "雙通端面",
+  "end-3way": "三通端面",
 };
 
 export const TAOBAO_NOTE = "店內選款／規格待核對";

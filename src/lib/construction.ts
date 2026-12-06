@@ -1,6 +1,7 @@
 import type {
   Axis,
   Connector,
+  ConnectorKind,
   Entity,
   Finish,
   Foot,
@@ -12,6 +13,7 @@ import type {
   Series,
   Vec3,
 } from "../types";
+import { CONNECTOR_LABEL } from "../types";
 import { add, dist, isPerpendicular, mid, normalize, quantize, scale, uniqueId } from "./math";
 import { alignedAxis, barAABB, barDir, barLength, outerOffset, seriesSize } from "./geometry";
 
@@ -45,16 +47,19 @@ export function makeConnector(
   series: Series,
   finish: Finish,
   position: Vec3,
-  axes: [Vec3, Vec3],
+  axes: Vec3[],
+  type: ConnectorKind = "inner-corner",
 ): Connector {
+  const n = axes.map((a) => normalize(a)).filter((a) => a[0] || a[1] || a[2]);
+  while (n.length < 2) n.push(n.length === 0 ? [1, 0, 0] : [0, 1, 0]);
   return {
     id: uniqueId("c"),
     kind: "connector",
-    type: "inner-corner",
+    type,
     series,
     finish,
     position: quantize(position),
-    axes: [normalize(axes[0]), normalize(axes[1])],
+    axes: n,
   };
 }
 
@@ -103,10 +108,13 @@ export function placeAxisBar(opts: {
   length: number;
   outer: boolean;
   negative?: boolean;
+  /** Origin is already the centreline start (face-snapped). Skip outerOffset. */
+  prealigned?: boolean;
 }): ProfileBar {
   const dir = alignedAxis(opts.axis);
   const signed = opts.negative ? scale(dir, -1) : dir;
-  const start = opts.outer ? add(opts.origin, outerOffset(opts.series, signed)) : opts.origin;
+  const start =
+    opts.prealigned || !opts.outer ? opts.origin : add(opts.origin, outerOffset(opts.series, signed));
   const end = add(start, scale(signed, opts.length));
   return makeBar(opts.series, opts.finish, start, end);
 }
@@ -328,7 +336,7 @@ export function entityLabel(entity: Entity): string {
     case "profile":
       return `型材 ${entity.series} · ${Math.round(barLength(entity))} mm`;
     case "connector":
-      return `內置角槽 ${entity.series}`;
+      return `${entity.series} ${CONNECTOR_LABEL[entity.type] ?? "角碼"}`;
     case "panel":
       return `層板 ${Math.round(entity.max[0] - entity.min[0])}×${Math.round(entity.max[2] - entity.min[2])}`;
     case "foot":

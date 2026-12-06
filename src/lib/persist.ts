@@ -1,4 +1,11 @@
-import type { Design, Entity } from "../types";
+import type { ConnectorKind, Design, Entity } from "../types";
+
+const CONNECTOR_KINDS = new Set<ConnectorKind>([
+  "inner-corner",
+  "outer-corner",
+  "end-2way",
+  "end-3way",
+]);
 
 export const STORAGE_KEY = "kaijia.design.v1";
 export const FILE_VERSION = 1;
@@ -33,6 +40,13 @@ export function parseDesignFile(raw: unknown): Design {
   for (const e of design.entities) {
     if (!e || typeof e !== "object" || !("kind" in e)) continue;
     if (!KINDS.has((e as Entity).kind)) continue;
+    if ((e as Entity).kind === "connector") {
+      const c = e as Entity & { type?: string; axes?: unknown };
+      const type = CONNECTOR_KINDS.has(c.type as ConnectorKind) ? (c.type as ConnectorKind) : "inner-corner";
+      const axes = Array.isArray(c.axes) ? c.axes : [[1, 0, 0], [0, 1, 0]];
+      entities.push({ ...c, kind: "connector", type, axes } as Entity);
+      continue;
+    }
     entities.push(e as Entity);
   }
 

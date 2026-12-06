@@ -42,9 +42,17 @@ export function computeBom(entities: Entity[]): BomRow[] {
         order: dir ? 1 : 2,
       });
     } else if (e.kind === "connector") {
-      add(`c:${e.series}:${e.type}`, {
-        name: "內置角槽",
-        spec: `${e.series}／直角`,
+      const label =
+        e.type === "outer-corner"
+          ? "外角碼"
+          : e.type === "end-2way"
+            ? "雙通端面"
+            : e.type === "end-3way"
+              ? "三通端面"
+              : "內角碼";
+      add(`c:${e.series}:${e.type}:${e.finish}`, {
+        name: `${e.series} ${label}`,
+        spec: `${e.series}／幾何示意`,
         size: "—",
         unitLength: null,
         note: "幾何示意，實物型號請按槽寬核對",

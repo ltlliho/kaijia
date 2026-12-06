@@ -1,7 +1,16 @@
 import { Line } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
-import { barLength, barMid, barQuaternion, finishParams, profileGeometry, seriesSize } from "../lib/geometry";
+import {
+  barLength,
+  barMid,
+  barQuaternion,
+  endCubeGeometry,
+  finishParams,
+  lBracketGeometry,
+  profileGeometry,
+  seriesSize,
+} from "../lib/geometry";
 import { panelNotchPosts } from "../lib/construction";
 import { useAppStore } from "../store";
 import type { Connector, Entity, Foot, Measure, Panel, ProfileBar } from "../types";
@@ -66,6 +75,8 @@ function ProfileMesh({
           color={selected ? SELECT : mat.color}
           metalness={mat.metalness}
           roughness={selected ? 0.45 : mat.roughness}
+          emissive={selected ? "#1a3d30" : "#000000"}
+          emissiveIntensity={selected ? 0.35 : 0}
         />
       </mesh>
       <mesh onClick={pick} renderOrder={-1}>
@@ -74,10 +85,20 @@ function ProfileMesh({
       </mesh>
       <lineSegments>
         <edgesGeometry args={[geo]} />
-        <lineBasicMaterial color={selected ? "#16382C" : "#5C574C"} transparent opacity={selected ? 0.7 : 0.28} />
+        <lineBasicMaterial color={selected ? "#16382C" : "#5C574C"} transparent opacity={selected ? 0.85 : 0.28} />
       </lineSegments>
     </group>
   );
+}
+
+function connectorBasis(item: Connector): THREE.Quaternion {
+  const a = new THREE.Vector3(...(item.axes[0] ?? [1, 0, 0])).normalize();
+  const b = new THREE.Vector3(...(item.axes[1] ?? [0, 1, 0])).normalize();
+  const c = new THREE.Vector3().crossVectors(a, b);
+  if (c.lengthSq() < 0.2) c.set(0, 0, 1);
+  else c.normalize();
+  const b2 = new THREE.Vector3().crossVectors(c, a).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(a, b2, c));
 }
 
 function ConnectorMesh({
@@ -89,32 +110,57 @@ function ConnectorMesh({
   selected: boolean;
   onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
-  const s = seriesSize(item.series) * 0.55;
-  const t = 3;
-  const a = new THREE.Vector3(...item.axes[0]).normalize();
-  const b = new THREE.Vector3(...item.axes[1]).normalize();
-  const c = new THREE.Vector3().crossVectors(a, b).normalize();
-  const quat = new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().makeBasis(a, b, c.lengthSq() < 0.2 ? new THREE.Vector3(0, 0, 1) : c),
-  );
+  const s = seriesSize(item.series);
+  const quat = connectorBasis(item);
   const mat = finishParams(item.finish);
+  const color = selected ? SELECT : mat.color;
+  const lGeo = useMemo(() => lBracketGeometry(item.series), [item.series]);
+  const cubeGeo = useMemo(
+    () => endCubeGeometry(item.series, item.type === "end-3way" ? 3 : 2),
+    [item.series, item.type],
+  );
+  const pick = (ev: { stopPropagation: () => void; nativeEvent: { shiftKey: boolean }; point: THREE.Vector3 }) => {
+    ev.stopPropagation();
+    onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
+  };
 
+  if (item.type === "end-2way" || item.type === "end-3way") {
+    const geo = cubeGeo;
+    const ways = item.type === "end-3way" ? 3 : 2;
+    return (
+      <group position={item.position} quaternion={quat} onClick={pick}>
+        <mesh geometry={geo} castShadow>
+          <meshStandardMaterial color={color} metalness={0.55} roughness={0.32} />
+        </mesh>
+        <mesh position={[s * 0.28, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+          <cylinderGeometry args={[s * 0.16, s * 0.16, s * 0.22, 16]} />
+          <meshStandardMaterial color="#2A2A2A" metalness={0.2} roughness={0.6} />
+        </mesh>
+        <mesh position={[0, s * 0.28, 0]}>
+          <cylinderGeometry args={[s * 0.16, s * 0.16, s * 0.22, 16]} />
+          <meshStandardMaterial color="#2A2A2A" metalness={0.2} roughness={0.6} />
+        </mesh>
+        {ways === 3 && (
+          <mesh position={[0, 0, s * 0.28]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[s * 0.16, s * 0.16, s * 0.22, 16]} />
+            <meshStandardMaterial color="#2A2A2A" metalness={0.2} roughness={0.6} />
+          </mesh>
+        )}
+      </group>
+    );
+  }
+
+  const geo = lGeo;
   return (
-    <group position={item.position} quaternion={quat}>
-      <mesh
-        position={[s / 2, t / 2, 0]}
-        castShadow
-        onClick={(ev) => {
-          ev.stopPropagation();
-          onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
-        }}
-      >
-        <boxGeometry args={[s, t, s * 0.55]} />
-        <meshStandardMaterial color={selected ? SELECT : mat.color} metalness={0.7} roughness={0.35} />
-      </mesh>
-      <mesh position={[t / 2, s / 2, 0]} castShadow>
-        <boxGeometry args={[t, s, s * 0.55]} />
-        <meshStandardMaterial color={selected ? SELECT : mat.color} metalness={0.7} roughness={0.35} />
+    <group position={item.position} quaternion={quat} onClick={pick}>
+      <mesh geometry={geo} castShadow>
+        <meshStandardMaterial
+          color={color}
+          metalness={0.62}
+          roughness={0.34}
+          emissive={selected ? "#1a3d30" : "#000000"}
+          emissiveIntensity={selected ? 0.3 : 0}
+        />
       </mesh>
     </group>
   );
