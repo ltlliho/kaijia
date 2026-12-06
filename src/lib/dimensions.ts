@@ -84,14 +84,6 @@ export function segmentDims(id: string, a: Vec3, b: Vec3): DimSpec[] {
   return out;
 }
 
-function xzOverlap(a: ProfileBar, b: ProfileBar, min = 12): boolean {
-  const A = barAABB(a);
-  const B = barAABB(b);
-  const ox = Math.min(A.max[0], B.max[0]) - Math.max(A.min[0], B.min[0]);
-  const oz = Math.min(A.max[2], B.max[2]) - Math.max(A.min[2], B.min[2]);
-  return ox > min && oz > min;
-}
-
 function xzNear(a: ProfileBar, b: ProfileBar, pad = 6): boolean {
   const A = barAABB(a);
   const B = barAABB(b);
@@ -108,10 +100,26 @@ function isLevel(bar: ProfileBar): boolean {
   return Math.abs(barDir(bar)[1]) < 0.35;
 }
 
-/** Horizontal bars that occupy the same vertical column (overlap in X and Z). */
+function sameVerticalStack(a: ProfileBar, b: ProfileBar): boolean {
+  const A = barAABB(a);
+  const B = barAABB(b);
+  const s = Math.max(seriesSize(a.series), seriesSize(b.series));
+  const ox = Math.min(A.max[0], B.max[0]) - Math.max(A.min[0], B.min[0]);
+  const oz = Math.min(A.max[2], B.max[2]) - Math.max(A.min[2], B.min[2]);
+  const cxA = (A.min[0] + A.max[0]) / 2;
+  const czA = (A.min[2] + A.max[2]) / 2;
+  const cxB = (B.min[0] + B.max[0]) / 2;
+  const czB = (B.min[2] + B.max[2]) / 2;
+  if (ox > 8 && oz > 8) return true;
+  if (ox > 8 && Math.abs(czA - czB) < s + 16) return true;
+  if (oz > 8 && Math.abs(cxA - cxB) < s + 16) return true;
+  return false;
+}
+
+/** Horizontal bars that occupy the same vertical column. */
 function stackPeers(bar: ProfileBar, others: ProfileBar[]): ProfileBar[] {
   if (!isLevel(bar)) return [];
-  return others.filter((o) => o.id !== bar.id && isLevel(o) && xzOverlap(bar, o, 10));
+  return others.filter((o) => o.id !== bar.id && isLevel(o) && sameVerticalStack(bar, o));
 }
 
 function collinearNeighbor(bar: ProfileBar, others: ProfileBar[]): { other: ProfileBar; gap: number; a: Vec3; b: Vec3 } | null {
@@ -362,11 +370,9 @@ export function collectSceneDims(opts: {
     }
   }
 
-  if (opts.tool === "select" || opts.tool === "measure") {
-    for (const bar of bars) {
-      if (!selected.has(bar.id)) continue;
-      out.push(...profileReferenceDims(bar, bars));
-    }
+  for (const bar of bars) {
+    if (!selected.has(bar.id)) continue;
+    out.push(...profileReferenceDims(bar, bars));
   }
 
   if (opts.draft?.tool === "measure" && opts.draft.start) {

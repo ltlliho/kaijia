@@ -18,16 +18,7 @@ import type { Connector, Entity, Foot, Measure, Panel, ProfileBar } from "../typ
 
 const SELECT = "#3F6F5B";
 
-export function EntityMeshes({
-  onPick,
-}: {
-  onPick: (
-    id: string,
-    additive: boolean,
-    point: [number, number, number],
-    ev?: { nativeEvent: PointerEvent | MouseEvent },
-  ) => void;
-}) {
+export function EntityMeshes() {
   const entities = useAppStore((s) => s.entities);
   const selected = useAppStore((s) => s.selectedIds);
   const sel = useMemo(() => new Set(selected), [selected]);
@@ -37,18 +28,18 @@ export function EntityMeshes({
       {entities.map((e) => {
         const picked = sel.has(e.id);
         if (e.kind === "profile") {
-          return <ProfileMesh key={e.id} bar={e} selected={picked} onPick={onPick} />;
+          return <ProfileMesh key={e.id} bar={e} selected={picked} />;
         }
         if (e.kind === "connector") {
-          return <ConnectorMesh key={e.id} item={e} selected={picked} onPick={onPick} />;
+          return <ConnectorMesh key={e.id} item={e} selected={picked} />;
         }
         if (e.kind === "panel") {
-          return <PanelMesh key={e.id} item={e} all={entities} selected={picked} onPick={onPick} />;
+          return <PanelMesh key={e.id} item={e} all={entities} selected={picked} />;
         }
         if (e.kind === "foot") {
-          return <FootMesh key={e.id} item={e} selected={picked} onPick={onPick} />;
+          return <FootMesh key={e.id} item={e} selected={picked} />;
         }
-        return <MeasureMesh key={e.id} item={e} selected={picked} onPick={onPick} />;
+        return <MeasureMesh key={e.id} item={e} selected={picked} />;
       })}
     </group>
   );
@@ -57,16 +48,9 @@ export function EntityMeshes({
 function ProfileMesh({
   bar,
   selected,
-  onPick,
 }: {
   bar: ProfileBar;
   selected: boolean;
-  onPick: (
-    id: string,
-    additive: boolean,
-    point: [number, number, number],
-    ev?: { nativeEvent: PointerEvent | MouseEvent },
-  ) => void;
 }) {
   const L = barLength(bar);
   const s = seriesSize(bar.series);
@@ -74,24 +58,10 @@ function ProfileMesh({
   const quat = useMemo(() => barQuaternion(bar), [bar.start, bar.end]);
   const midPt = barMid(bar);
   const mat = finishParams(bar.finish);
-  const pick = (ev: {
-    stopPropagation: () => void;
-    nativeEvent: PointerEvent | MouseEvent;
-    point: THREE.Vector3;
-  }) => {
-    ev.stopPropagation();
-    onPick(bar.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z], ev);
-  };
 
   return (
-    <group
-      position={midPt}
-      quaternion={quat}
-      onPointerDown={(e) => {
-        if (e.button === 0) e.stopPropagation();
-      }}
-    >
-      <mesh geometry={geo} castShadow receiveShadow onClick={pick}>
+    <group position={midPt} quaternion={quat}>
+      <mesh geometry={geo} castShadow receiveShadow>
         <meshStandardMaterial
           color={selected ? SELECT : mat.color}
           metalness={mat.metalness}
@@ -100,7 +70,7 @@ function ProfileMesh({
           emissiveIntensity={selected ? 0.35 : 0}
         />
       </mesh>
-      <mesh onClick={pick} renderOrder={-1}>
+      <mesh renderOrder={-1}>
         <boxGeometry args={[s + 28, s + 28, Math.max(L, 8)]} />
         <meshBasicMaterial colorWrite={false} depthWrite={false} />
       </mesh>
@@ -125,11 +95,9 @@ function connectorBasis(item: Connector): THREE.Quaternion {
 function ConnectorMesh({
   item,
   selected,
-  onPick,
 }: {
   item: Connector;
   selected: boolean;
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const s = seriesSize(item.series);
   const quat = connectorBasis(item);
@@ -141,16 +109,12 @@ function ConnectorMesh({
     () => endCubeGeometry(item.series, item.type === "end-3way" ? 3 : 2),
     [item.series, item.type],
   );
-  const pick = (ev: { stopPropagation: () => void; nativeEvent: { shiftKey: boolean }; point: THREE.Vector3 }) => {
-    ev.stopPropagation();
-    onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
-  };
 
   if (item.type === "end-2way" || item.type === "end-3way") {
     const geo = cubeGeo;
     const ways = item.type === "end-3way" ? 3 : 2;
     return (
-      <group position={item.position} quaternion={quat} onClick={pick}>
+      <group position={item.position} quaternion={quat}>
         <mesh geometry={geo} castShadow>
           <meshStandardMaterial color={color} metalness={0.55} roughness={0.32} />
         </mesh>
@@ -174,7 +138,7 @@ function ConnectorMesh({
 
   const geo = item.type === "outer-corner" ? outerGeo : innerGeo;
   return (
-    <group position={item.position} quaternion={quat} onClick={pick}>
+    <group position={item.position} quaternion={quat}>
       <mesh geometry={geo} castShadow>
         <meshStandardMaterial
           color={color}
@@ -192,12 +156,10 @@ function PanelMesh({
   item,
   all,
   selected,
-  onPick,
 }: {
   item: Panel;
   all: Entity[];
   selected: boolean;
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const geo = useMemo(() => {
     const w = item.max[0] - item.min[0];
@@ -255,15 +217,7 @@ function PanelMesh({
   const opacity = item.material === "acrylic" ? 0.55 : 1;
 
   return (
-    <mesh
-      geometry={geo}
-      castShadow
-      receiveShadow
-      onClick={(ev) => {
-        ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
-      }}
-    >
+    <mesh geometry={geo} castShadow receiveShadow>
       <meshStandardMaterial
         color={selected ? "#C4D7C8" : color}
         roughness={item.material === "wood" ? 0.72 : 0.18}
@@ -278,22 +232,13 @@ function PanelMesh({
 function FootMesh({
   item,
   selected,
-  onPick,
 }: {
   item: Foot;
   selected: boolean;
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const s = seriesSize(item.series) * 0.92;
   return (
-    <mesh
-      position={item.position}
-      castShadow
-      onClick={(ev) => {
-        ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
-      }}
-    >
+    <mesh position={item.position} castShadow>
       <boxGeometry args={[s, item.height, s]} />
       <meshStandardMaterial color={selected ? SELECT : "#1A1A1A"} roughness={0.6} metalness={0.2} />
     </mesh>
@@ -303,19 +248,12 @@ function FootMesh({
 function MeasureMesh({
   item,
   selected,
-  onPick,
 }: {
   item: Measure;
   selected: boolean;
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   return (
-    <group
-      onClick={(ev) => {
-        ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
-      }}
-    >
+    <group>
       <Line
         points={[item.start, item.end]}
         color={selected ? SELECT : "#1C1B18"}

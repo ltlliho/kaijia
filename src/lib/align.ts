@@ -351,18 +351,23 @@ export function snapMoveDelta(
   if (moving.length === 0 || others.length === 0) return out;
 
   let best = out[axis];
-  let bestErr = Math.max(14, step > 0 ? step * 0.55 : 16);
+  let bestErr = Math.max(24, step > 0 ? step * 0.85 : 24);
+  const targets: number[] = [];
+  for (const o of others) {
+    const ob = barAABB(o);
+    targets.push(ob.min[axis], ob.max[axis]);
+  }
   for (const bar of moving) {
     const aabb = barAABB(bar);
-    const faces = collectFaces(others);
-    for (const face of faces) {
-      if (majorAxis(face.normal) !== axis) continue;
-      const movingFace = delta[axis] >= 0 ? aabb.max[axis] : aabb.min[axis];
-      const need = face.origin[axis] - movingFace;
-      const err = Math.abs(need - delta[axis]);
-      if (err < bestErr) {
-        bestErr = err;
-        best = need;
+    const movingFaces = [aabb.min[axis], aabb.max[axis]];
+    for (const mf of movingFaces) {
+      for (const t of targets) {
+        const need = t - mf;
+        const err = Math.abs(need - delta[axis]);
+        if (err < bestErr) {
+          bestErr = err;
+          best = need;
+        }
       }
     }
   }

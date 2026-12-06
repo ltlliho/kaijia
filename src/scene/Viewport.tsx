@@ -2,22 +2,22 @@ import { Grid, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { axisDirFromFace, collectFaces, placementOnFace, raycastProfileFaces } from "../lib/align";
-import { findRichJoints } from "../lib/connectors";
+import { axisDirFromFace, collectFaces, entityAnchor, placementOnFace, raycastProfileFaces } from "../lib/align";
+import { findContactSites, findRichJoints } from "../lib/connectors";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
 import { alignedAxis, snapAngle } from "../lib/geometry";
-import { collectSnapPoints, nearestSnap, nearestSnapScreen, snapWorkPlane } from "../lib/snap";
-import { add, scale } from "../lib/math";
+import { collectSnapPoints, nearestSnapScreen, snapWorkPlane } from "../lib/snap";
+import { add, intersectYPlane, scale } from "../lib/math";
 import { useAppStore } from "../store";
-import { handleSceneClick } from "../tools";
+import { handleContactSite, handleSceneClick } from "../tools";
 import { ContactBands } from "./ContactBands";
 import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
 import { MoveGizmo } from "./Gizmo";
 import { HudOverlay, HudProjector } from "./Hud";
 import { SnapPlanes } from "./SnapPlanes";
-import type { ProfileBar, ProfileFace, Vec3 } from "../types";
+import type { Connector, ProfileBar, ProfileFace, Vec3 } from "../types";
 
 export function Viewport() {
   return (
@@ -60,7 +60,6 @@ export function Viewport() {
 
 function SceneBody() {
   const controls = useRef<any>(null);
-  const drag = useRef({ x: 0, y: 0, down: false, moved: false });
   const clickLock = useRef(0);
   const [moveOffset, setMoveOffset] = useState<number | null>(null);
   const tool = useAppStore((s) => s.tool);
@@ -70,7 +69,7 @@ function SceneBody() {
   const viewCommand = useAppStore((s) => s.viewCommand);
   const series = useAppStore((s) => s.series);
   const draft = useAppStore((s) => s.draft);
-  const { camera, size, gl } = useThree();
+  const { camera, gl } = useThree();
 
   const bars = useMemo(
     () => entities.filter((e): e is ProfileBar => e.kind === "profile"),
@@ -127,61 +126,81 @@ function SceneBody() {
     return faceNormal;
   };
 
-  const pointerRay = (client: PointerEvent | MouseEvent): { origin: Vec3; dir: Vec3 } => {
+  const pointerRay = (client: PointerEvent | MouseEvent): { origin: Vec3; dir: Vec3; ox: number; oy: number; rw: number; rh: number } => {
     const rect = gl.domElement.getBoundingClientRect();
     const ox = client.clientX - rect.left;
     const oy = client.clientY - rect.top;
-    const ndcX = (ox / size.width) * 2 - 1;
-    const ndcY = -(oy / size.height) * 2 + 1;
+    const ndcX = (ox / rect.width) * 2 - 1;
+    const ndcY = -(oy / rect.height) * 2 + 1;
     const origin = new THREE.Vector3();
     const dir = new THREE.Vector3();
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
     origin.copy(raycaster.ray.origin);
     dir.copy(raycaster.ray.direction);
-    return { origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z] };
+    return {
+      origin: [origin.x, origin.y, origin.z],
+      dir: [dir.x, dir.y, dir.z],
+      ox,
+      oy,
+      rw: rect.width,
+      rh: rect.height,
+    };
   };
 
-  const resolvePlacement = (
-    raw: THREE.Vector3,
-    ev?: { nativeEvent: PointerEvent | MouseEvent },
-  ): { point: Vec3; face: ProfileFace | null } => {
-    const client = ev?.nativeEvent;
+  const pickScene = (client: PointerEvent | MouseEvent): { point: Vec3; face: ProfileFace | null; hitId: string | null } => {
+    const ray = pointerRay(client);
+    const pad = tool === "measure" ? 22 : tool === "select" ? 12 : 6;
+    const hit = raycastProfileFaces(ray.origin, ray.dir, faces, pad);
     const drawing = tool === "length" || tool === "free";
-    if (client && (drawing || tool === "measure")) {
-      const ray = pointerRay(client);
-      const hit = raycastProfileFaces(ray.origin, ray.dir, faces, tool === "measure" ? 16 : 0.6);
-      if (hit) {
-        if (tool === "measure") return { point: hit.point, face: hit.face };
+    if (hit) {
+      if (drawing) {
         const host = bars.find((b) => b.id === hit.face.barId);
         const dir = drawingDir(hit.face.normal);
         const point = host
           ? placementOnFace(hit.point, hit.face, host, series, dir, params.outerAlign)
           : hit.point;
-        return { point, face: hit.face };
+        return { point, face: hit.face, hitId: hit.face.barId };
       }
+      return { point: hit.point, face: hit.face, hitId: hit.face.barId };
     }
-    if (tool === "measure") {
-      return { point: [raw.x, raw.y, raw.z], face: null };
+    if (tool === "select") {
+      const v = new THREE.Vector3();
+      let bestId: string | null = null;
+      let bestPt: Vec3 | null = null;
+      let bestD = 28;
+      for (const ent of entities) {
+        const p = entityAnchor(ent);
+        v.set(p[0], p[1], p[2]).project(camera);
+        if (v.z > 1) continue;
+        const px = (v.x * 0.5 + 0.5) * ray.rw;
+        const py = (-v.y * 0.5 + 0.5) * ray.rh;
+        const d = Math.hypot(px - ray.ox, py - ray.oy);
+        if (d < bestD) {
+          bestD = d;
+          bestId = ent.id;
+          bestPt = p;
+        }
+      }
+      if (bestId && bestPt) return { point: bestPt, face: null, hitId: bestId };
     }
-    if (client) {
-      const rect = gl.domElement.getBoundingClientRect();
-      const ox = client.clientX - rect.left;
-      const oy = client.clientY - rect.top;
-      const px = tool === "connector" ? 36 : 16;
-      const near = nearestSnapScreen(camera, size.width, size.height, ox, oy, snaps, px);
-      if (near) return { point: near.position, face: null };
+    if (tool === "connector") {
+      const near = nearestSnapScreen(camera, ray.rw, ray.rh, ray.ox, ray.oy, snaps, 48);
+      if (near) return { point: near.position, face: null, hitId: null };
     }
+    const plane = intersectYPlane(ray.origin, ray.dir, params.workHeight) ?? [ray.origin[0], params.workHeight, ray.origin[2]];
+    if (tool === "measure") return { point: plane, face: null, hitId: null };
     return {
-      point: snapWorkPlane([raw.x, raw.y, raw.z], params.snapStep, params.workHeight),
+      point: snapWorkPlane(plane, params.snapStep, params.workHeight),
       face: null,
+      hitId: null,
     };
   };
 
-  const resolvePoint = (raw: THREE.Vector3, ev?: { nativeEvent: PointerEvent | MouseEvent }): Vec3 => {
-    const placed = resolvePlacement(raw, ev);
-    useAppStore.getState().setHoverPoint(placed.point, placed.face);
-    return placed.point;
+  const applyHover = (client: PointerEvent | MouseEvent) => {
+    const picked = pickScene(client);
+    useAppStore.getState().setHoverPoint(picked.point, picked.face);
+    return picked;
   };
 
   const dispatchClick = (point: Vec3, hitId: string | null, additive: boolean) => {
@@ -190,6 +209,67 @@ function SceneBody() {
     clickLock.current = t;
     handleSceneClick(point, hitId, additive);
   };
+
+  useEffect(() => {
+    const el = gl.domElement;
+    const st = { x: 0, y: 0, moved: false };
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0) return;
+      st.x = e.clientX;
+      st.y = e.clientY;
+      st.moved = false;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 6) st.moved = true;
+      applyHover(e);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (e.button !== 0 || st.moved) return;
+      if (useAppStore.getState().gizmoActive) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.closest(".dim-tag") || target.closest(".sel-toolbar") || target.closest(".tool-dock"))) {
+        return;
+      }
+      const picked = applyHover(e);
+      if (tool === "connector") {
+        const connectors = entities.filter((ent): ent is Connector => ent.kind === "connector");
+        const sites = findContactSites(bars, connectors);
+        const v = new THREE.Vector3();
+        let best = null as (typeof sites)[number] | null;
+        let bestD = 48;
+        const rect = el.getBoundingClientRect();
+        for (const site of sites) {
+          v.set(site.position[0], site.position[1], site.position[2]).project(camera);
+          if (v.z > 1) continue;
+          const px = (v.x * 0.5 + 0.5) * rect.width;
+          const py = (-v.y * 0.5 + 0.5) * rect.height;
+          const ox = e.clientX - rect.left;
+          const oy = e.clientY - rect.top;
+          const d = Math.hypot(px - ox, py - oy);
+          if (d < bestD) {
+            bestD = d;
+            best = site;
+          }
+        }
+        if (best) {
+          const t = performance.now();
+          if (t - clickLock.current < 80) return;
+          clickLock.current = t;
+          handleContactSite(best);
+          return;
+        }
+      }
+      dispatchClick(picked.point, picked.hitId, e.shiftKey);
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+    };
+  });
 
   return (
     <>
@@ -220,31 +300,7 @@ function SceneBody() {
       />
       <OriginMark />
 
-      <mesh
-        rotation-x={-Math.PI / 2}
-        position={[0, params.workHeight, 0]}
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
-          const n = e.nativeEvent;
-          drag.current = { x: n.clientX, y: n.clientY, down: true, moved: false };
-        }}
-        onPointerMove={(e) => {
-          if (drag.current.down) {
-            const n = e.nativeEvent;
-            if (Math.hypot(n.clientX - drag.current.x, n.clientY - drag.current.y) > 5) {
-              drag.current.moved = true;
-            }
-          }
-          resolvePoint(e.point, e);
-        }}
-        onPointerUp={(e) => {
-          const wasDrag = drag.current.moved;
-          drag.current.down = false;
-          if (e.button !== 0 || wasDrag) return;
-          const p = resolvePoint(e.point, e);
-          dispatchClick(p, null, e.nativeEvent.shiftKey);
-        }}
-      >
+      <mesh rotation-x={-Math.PI / 2} position={[0, params.workHeight, 0]}>
         <planeGeometry args={[30000, 30000]} />
         <meshBasicMaterial visible={false} />
       </mesh>
@@ -256,24 +312,7 @@ function SceneBody() {
         </mesh>
       )}
 
-      <group
-        onPointerMove={(e) => {
-          resolvePoint(e.point, e);
-        }}
-      >
-        <EntityMeshes
-          onPick={(id, additive, point, ev) => {
-            if (tool === "length" || tool === "free" || tool === "measure") {
-              const placed = resolvePlacement(new THREE.Vector3(...point), ev);
-              useAppStore.getState().setHoverPoint(placed.point, placed.face);
-              dispatchClick(placed.point, id, additive);
-              return;
-            }
-            const near = nearestSnap(point, snaps, 28);
-            dispatchClick(near ? near.position : point, id, additive);
-          }}
-        />
-      </group>
+      <EntityMeshes />
 
       {hoverPoint && tool !== "select" && (
         <mesh position={hoverPoint}>
@@ -343,7 +382,7 @@ function DraftGhost() {
   if ((tool === "length" && params.lengthMode === "axis") && hover) {
     const dir = axisDirFromFace(params.axis, params.negative, hoverFace?.normal);
     const b = add(hover, scale(dir, params.length));
-    return <GhostLine a={hover} b={b} />;
+    return <GhostLine key={`${hover.join(",")}:${b.join(",")}`} a={hover} b={b} />;
   }
   if (tool === "box" && hover) {
     const w = params.boxW;

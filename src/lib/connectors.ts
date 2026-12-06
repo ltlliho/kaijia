@@ -141,7 +141,7 @@ export function findRichJoints(bars: ProfileBar[]): RichJoint[] {
         if (other.series !== bar.series) continue;
         if (!isPerpendicular(barDir(bar), barDir(other))) continue;
         const aabb = barAABB(other);
-        const pad = 10;
+        const pad = seriesSize(other.series) * 0.6 + 14;
         const inside =
           endPt[0] >= aabb.min[0] - pad &&
           endPt[0] <= aabb.max[0] + pad &&
@@ -253,7 +253,7 @@ export function findContactSites(bars: ProfileBar[], connectors: Connector[]): C
   const seen = new Set<string>();
   for (const joint of joints) {
     if (joint.kind !== "L" && joint.kind !== "T") continue;
-    const pose = contactBandPose(joint, bars);
+    const pose = connectorPose("inner-corner", joint, bars);
     const key = `${Math.round(pose.position[0] / 6)}:${Math.round(pose.position[1] / 6)}:${Math.round(pose.position[2] / 6)}`;
     if (seen.has(key)) continue;
     seen.add(key);
