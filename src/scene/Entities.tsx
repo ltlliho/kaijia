@@ -1,9 +1,8 @@
-import { Html, Line } from "@react-three/drei";
+import { Line } from "@react-three/drei";
 import { useMemo } from "react";
 import * as THREE from "three";
 import { barLength, barMid, barQuaternion, finishParams, profileGeometry, seriesSize } from "../lib/geometry";
 import { panelNotchPosts } from "../lib/construction";
-import { dist } from "../lib/math";
 import { useAppStore } from "../store";
 import type { Connector, Entity, Foot, Measure, Panel, ProfileBar } from "../types";
 
@@ -12,7 +11,7 @@ const SELECT = "#3F6F5B";
 export function EntityMeshes({
   onPick,
 }: {
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const entities = useAppStore((s) => s.entities);
   const selected = useAppStore((s) => s.selectedIds);
@@ -47,21 +46,21 @@ function ProfileMesh({
 }: {
   bar: ProfileBar;
   selected: boolean;
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const L = barLength(bar);
   const s = seriesSize(bar.series);
   const geo = useMemo(() => profileGeometry(bar.series, L), [bar.series, L]);
   const quat = useMemo(() => barQuaternion(bar), [bar.start, bar.end]);
-  const mid = barMid(bar);
+  const midPt = barMid(bar);
   const mat = finishParams(bar.finish);
-  const pick = (ev: { stopPropagation: () => void; nativeEvent: { shiftKey: boolean } }) => {
+  const pick = (ev: { stopPropagation: () => void; nativeEvent: { shiftKey: boolean }; point: THREE.Vector3 }) => {
     ev.stopPropagation();
-    onPick(bar.id, ev.nativeEvent.shiftKey);
+    onPick(bar.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
   };
 
   return (
-    <group position={mid} quaternion={quat}>
+    <group position={midPt} quaternion={quat}>
       <mesh geometry={geo} castShadow receiveShadow onClick={pick}>
         <meshStandardMaterial
           color={selected ? SELECT : mat.color}
@@ -88,7 +87,7 @@ function ConnectorMesh({
 }: {
   item: Connector;
   selected: boolean;
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const s = seriesSize(item.series) * 0.55;
   const t = 3;
@@ -107,7 +106,7 @@ function ConnectorMesh({
         castShadow
         onClick={(ev) => {
           ev.stopPropagation();
-          onPick(item.id, ev.nativeEvent.shiftKey);
+          onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
         }}
       >
         <boxGeometry args={[s, t, s * 0.55]} />
@@ -130,7 +129,7 @@ function PanelMesh({
   item: Panel;
   all: Entity[];
   selected: boolean;
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const geo = useMemo(() => {
     const w = item.max[0] - item.min[0];
@@ -194,7 +193,7 @@ function PanelMesh({
       receiveShadow
       onClick={(ev) => {
         ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey);
+        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
       }}
     >
       <meshStandardMaterial
@@ -215,7 +214,7 @@ function FootMesh({
 }: {
   item: Foot;
   selected: boolean;
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
   const s = seriesSize(item.series) * 0.92;
   return (
@@ -224,7 +223,7 @@ function FootMesh({
       castShadow
       onClick={(ev) => {
         ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey);
+        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
       }}
     >
       <boxGeometry args={[s, item.height, s]} />
@@ -240,15 +239,13 @@ function MeasureMesh({
 }: {
   item: Measure;
   selected: boolean;
-  onPick: (id: string, additive: boolean) => void;
+  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
 }) {
-  const L = Math.round(dist(item.start, item.end));
-  const m = [(item.start[0] + item.end[0]) / 2, (item.start[1] + item.end[1]) / 2, (item.start[2] + item.end[2]) / 2] as const;
   return (
     <group
       onClick={(ev) => {
         ev.stopPropagation();
-        onPick(item.id, ev.nativeEvent.shiftKey);
+        onPick(item.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
       }}
     >
       <Line
@@ -256,9 +253,6 @@ function MeasureMesh({
         color={selected ? SELECT : "#1C1B18"}
         lineWidth={selected ? 2 : 1.2}
       />
-      <Html position={m} center style={{ pointerEvents: "none" }}>
-        <div className="measure-tag">{L} mm</div>
-      </Html>
     </group>
   );
 }

@@ -1,14 +1,15 @@
-import { Grid, Html, Line, OrbitControls } from "@react-three/drei";
+import { Grid, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
 import { snapAngle } from "../lib/geometry";
-import { collectSnapPoints, nearestSnapScreen, snapWorkPlane } from "../lib/snap";
-import { add, dist, scale } from "../lib/math";
+import { collectSnapPoints, nearestSnap, nearestSnapScreen, snapWorkPlane } from "../lib/snap";
+import { add, scale } from "../lib/math";
 import { useAppStore } from "../store";
 import { handleSceneClick } from "../tools";
+import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
 import type { Vec3 } from "../types";
 
@@ -73,13 +74,15 @@ function SceneBody() {
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
+    // nonce 0 is the initial store value — do not re-apply on every entity change.
+    if (viewCommand.nonce === 0) return;
     if (viewCommand.type === "reset") {
       camera.position.set(1400, 980, 1600);
       c.target.set(400, 400, 120);
       c.update();
       return;
     }
-    const b = designBounds(entities);
+    const b = designBounds(useAppStore.getState().entities);
     if (!b) {
       camera.position.set(1400, 980, 1600);
       c.target.set(0, 200, 0);
@@ -94,7 +97,7 @@ function SceneBody() {
     camera.position.set(cx + distCam * 0.7, cy + distCam * 0.55, cz + distCam * 0.8);
     c.target.set(cx, cy, cz);
     c.update();
-  }, [viewCommand, camera, entities]);
+  }, [viewCommand, camera]);
 
   const resolvePoint = (raw: THREE.Vector3, ev?: { nativeEvent: PointerEvent | MouseEvent }): Vec3 => {
     const canvas = gl.domElement;
@@ -180,9 +183,9 @@ function SceneBody() {
         }}
       >
         <EntityMeshes
-          onPick={(id, additive) => {
-            const hover = useAppStore.getState().hoverPoint;
-            handleSceneClick(hover ?? [0, 0, 0], id, additive);
+          onPick={(id, additive, point) => {
+            const near = nearestSnap(point, snaps, 28);
+            handleSceneClick(near ? near.position : point, id, additive);
           }}
         />
       </group>
@@ -203,6 +206,7 @@ function SceneBody() {
         ))}
 
       <DraftGhost />
+      <SceneDimensions />
     </>
   );
 }
@@ -232,8 +236,8 @@ function DraftGhost() {
       </>
     );
   }
-  if (draft?.tool === "measure" && draft.start && hover) {
-    return <GhostLine a={draft.start} b={hover} label />;
+  if (draft?.tool === "measure" && draft.start) {
+    return <GhostLine a={draft.start} b={hover ?? draft.start} />;
   }
   if (draft?.tool === "panel" && draft.start && hover) {
     const min: Vec3 = [
@@ -274,19 +278,8 @@ function DraftGhost() {
   return null;
 }
 
-function GhostLine({ a, b, label }: { a: Vec3; b: Vec3; label?: boolean }) {
-  const L = Math.round(dist(a, b));
-  const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 12, (a[2] + b[2]) / 2] as Vec3;
-  return (
-    <>
-      <Line points={[a, b]} color="#3F6F5B" lineWidth={1.5} />
-      {label && (
-        <Html position={m} center style={{ pointerEvents: "none" }}>
-          <div className="measure-tag ghost">{L} mm</div>
-        </Html>
-      )}
-    </>
-  );
+function GhostLine({ a, b }: { a: Vec3; b: Vec3 }) {
+  return <Line points={[a, b]} color="#3F6F5B" lineWidth={1.5} />;
 }
 
 function OriginMark() {

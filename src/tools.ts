@@ -1,5 +1,6 @@
 import type { Vec3 } from "./types";
-import { snapAngle } from "./lib/geometry";
+import { barMid, snapAngle } from "./lib/geometry";
+import { dist } from "./lib/math";
 import {
   findJoints,
   makeConnector,
@@ -17,6 +18,23 @@ import { useAppStore } from "./store";
 export function handleSceneClick(point: Vec3, hitId: string | null, additive: boolean): void {
   const s = useAppStore.getState();
   const { tool, params, series, finish } = s;
+
+  if (hitId && tool !== "select") {
+    const hit = s.entities.find((e) => e.id === hitId);
+    if (hit?.kind === "profile") {
+      const candidates = [hit.start, hit.end, barMid(hit)];
+      let best = point;
+      let bestD = 36;
+      for (const c of candidates) {
+        const d = dist(point, c);
+        if (d < bestD) {
+          bestD = d;
+          best = c;
+        }
+      }
+      point = best;
+    }
+  }
 
   if (tool === "select") {
     if (hitId) s.setSelected([hitId], additive);
@@ -94,7 +112,6 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
       feetHeight: params.feetHeight,
     });
     s.addEntities(list);
-    s.requestView("frame");
     return;
   }
 
