@@ -94,6 +94,15 @@ export function findRichJoints(bars: ProfileBar[]): RichJoint[] {
     if (members.length < 2 || !series) continue;
 
     const ends = members.filter((m) => m.isEnd);
+    let parallelEnds = false;
+    for (let i = 0; i < ends.length; i++) {
+      for (let j = i + 1; j < ends.length; j++) {
+        if (Math.abs(dot(ends[i].dir, ends[j].dir)) > 0.85) parallelEnds = true;
+      }
+    }
+    // Opposite-face 正向/反向 rails cluster together; handle them pairwise below.
+    if (parallelEnds) continue;
+
     let kind: JointKind | null = null;
     if (ends.length >= 3) {
       const dirs = uniqueAxes(ends.map((m) => m.dir));
@@ -123,6 +132,59 @@ export function findRichJoints(bars: ProfileBar[]): RichJoint[] {
     });
   }
 
+  // Endpoint sitting on another bar's body (T on a 立柱, including 反向).
+  for (const bar of bars) {
+    for (const endPt of [bar.start, bar.end]) {
+      const atStart = dist(endPt, bar.start) <= dist(endPt, bar.end);
+      for (const other of bars) {
+        if (other.id === bar.id) continue;
+        if (other.series !== bar.series) continue;
+        if (!isPerpendicular(barDir(bar), barDir(other))) continue;
+        const aabb = barAABB(other);
+        const pad = 10;
+        const inside =
+          endPt[0] >= aabb.min[0] - pad &&
+          endPt[0] <= aabb.max[0] + pad &&
+          endPt[1] >= aabb.min[1] - pad &&
+          endPt[1] <= aabb.max[1] + pad &&
+          endPt[2] >= aabb.min[2] - pad &&
+          endPt[2] <= aabb.max[2] + pad;
+        if (!inside) continue;
+        const ds = dist(endPt, other.start);
+        const de = dist(endPt, other.end);
+        const otherIsEnd = Math.min(ds, de) <= endEps(other.series);
+        const kind: JointKind = otherIsEnd ? "L" : "T";
+        const pos: Vec3 = endPt;
+        const members: JointMember[] = [
+          {
+            barId: bar.id,
+            dir: atStart ? barDir(bar) : scale(barDir(bar), -1),
+            atStart,
+            isEnd: true,
+          },
+          {
+            barId: other.id,
+            dir: ds <= de ? barDir(other) : scale(barDir(other), -1),
+            atStart: ds <= de,
+            isEnd: otherIsEnd,
+          },
+        ];
+        const key = `${Math.round(pos[0] / 8)}:${Math.round(pos[1] / 8)}:${Math.round(pos[2] / 8)}:${kind}:${[bar.id, other.id]
+          .sort()
+          .join("/")}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        joints.push({
+          position: pos,
+          series: bar.series,
+          kind,
+          members,
+          axes: uniqueAxes(members.map((m) => m.dir)).slice(0, 2),
+        });
+      }
+    }
+  }
+
   return joints;
 }
 
@@ -137,6 +199,81 @@ function uniqueAxes(dirs: Vec3[]): Vec3[] {
     const n = normalize(d);
     if (out.some((o) => Math.abs(o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) > 0.85)) continue;
     out.push(n);
+  }
+  return out;
+}
+
+export interface ContactSite {
+  id: string;
+  joint: RichJoint;
+  occupied: boolean;
+  connectorId: string | null;
+  position: Vec3;
+  axes: Vec3[];
+  series: Series;
+}
+
+/** Inner-corner wrap pose sitting on the facing outer surfaces. */
+export function contactBandPose(
+  joint: RichJoint,
+  bars: ProfileBar[],
+): { position: Vec3; axes: Vec3[] } {
+  const mA = joint.members[0];
+  const mB = joint.members[1] ?? joint.members[0];
+  const barA = bars.find((b) => b.id === mA.barId);
+  const barB = bars.find((b) => b.id === mB.barId);
+  if (!barA || !barB) {
+    return { position: joint.position, axes: joint.axes.slice(0, 2) };
+  }
+  const S = seriesSize(joint.series);
+  const alongA = closestPointOnBar(barA, joint.position);
+  const alongB = closestPointOnBar(barB, joint.position);
+  const nA = slotFaceNormal(barA, barB, joint.position);
+  let nB = slotFaceNormal(barB, barA, joint.position);
+  if (Math.abs(dot(nA, nB)) > 0.85) {
+    nB = alongBarInside(barA, alongB);
+    nB = normalize(reject(nB, barDir(barB)));
+  }
+  const origin: Vec3 = [0, 0, 0];
+  for (const i of [0, 1, 2] as const) {
+    const aFace = Math.abs(nA[i]) > 0.75;
+    const bFace = Math.abs(nB[i]) > 0.75;
+    if (aFace) origin[i] = alongA[i] + nA[i] * (S / 2);
+    else if (bFace) origin[i] = alongB[i] + nB[i] * (S / 2);
+    else origin[i] = (alongA[i] + alongB[i]) / 2;
+  }
+  const ax0 = alongBarInside(barA, origin);
+  const ax1 = alongBarInside(barB, origin);
+  return { position: origin, axes: [ax0, ax1] };
+}
+
+export function findContactSites(bars: ProfileBar[], connectors: Connector[]): ContactSite[] {
+  const joints = findRichJoints(bars);
+  const out: ContactSite[] = [];
+  const seen = new Set<string>();
+  for (const joint of joints) {
+    if (joint.kind !== "L" && joint.kind !== "T") continue;
+    const pose = contactBandPose(joint, bars);
+    const key = `${Math.round(pose.position[0] / 6)}:${Math.round(pose.position[1] / 6)}:${Math.round(pose.position[2] / 6)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let connectorId: string | null = null;
+    for (const c of connectors) {
+      if (c.type !== "inner-corner" && c.type !== "outer-corner") continue;
+      if (dist(c.position, pose.position) < seriesSize(joint.series) * 0.9) {
+        connectorId = c.id;
+        break;
+      }
+    }
+    out.push({
+      id: `cband-${key}`,
+      joint,
+      occupied: connectorId != null,
+      connectorId,
+      position: pose.position,
+      axes: pose.axes,
+      series: joint.series,
+    });
   }
   return out;
 }
@@ -343,9 +480,9 @@ export function autoInnerConnectors(
   for (const joint of joints) {
     if (joint.kind !== "L" && joint.kind !== "T") continue;
     if (!joint.members.some((m) => idSet.has(m.barId))) continue;
-    if (existing.some((c) => dist(c.position, joint.position) < 22)) continue;
-    if (out.some((c) => dist(c.position, joint.position) < 22)) continue;
     const pose = connectorPose("inner-corner", joint, bars);
+    const taken = (c: { position: Vec3 }) => dist(c.position, pose.position) < 10;
+    if (existing.some(taken) || out.some(taken)) continue;
     out.push(makeConnector(joint.series, finish, pose.position, pose.axes, "inner-corner"));
   }
   return out;

@@ -3,7 +3,7 @@ import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { axisDirFromFace, collectFaces, placementOnFace, raycastProfileFaces } from "../lib/align";
-import { connectorFits, findRichJoints } from "../lib/connectors";
+import { findRichJoints } from "../lib/connectors";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
 import { alignedAxis, snapAngle } from "../lib/geometry";
@@ -11,6 +11,7 @@ import { collectSnapPoints, nearestSnap, nearestSnapScreen, snapWorkPlane } from
 import { add, scale } from "../lib/math";
 import { useAppStore } from "../store";
 import { handleSceneClick } from "../tools";
+import { ContactBands } from "./ContactBands";
 import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
 import { MoveGizmo } from "./Gizmo";
@@ -147,10 +148,11 @@ function SceneBody() {
   ): { point: Vec3; face: ProfileFace | null } => {
     const client = ev?.nativeEvent;
     const drawing = tool === "length" || tool === "free";
-    if (client && drawing) {
+    if (client && (drawing || tool === "measure")) {
       const ray = pointerRay(client);
-      const hit = raycastProfileFaces(ray.origin, ray.dir, faces);
+      const hit = raycastProfileFaces(ray.origin, ray.dir, faces, tool === "measure" ? 16 : 0.6);
       if (hit) {
+        if (tool === "measure") return { point: hit.point, face: hit.face };
         const host = bars.find((b) => b.id === hit.face.barId);
         const dir = drawingDir(hit.face.normal);
         const point = host
@@ -158,6 +160,9 @@ function SceneBody() {
           : hit.point;
         return { point, face: hit.face };
       }
+    }
+    if (tool === "measure") {
+      return { point: [raw.x, raw.y, raw.z], face: null };
     }
     if (client) {
       const rect = gl.domElement.getBoundingClientRect();
@@ -258,7 +263,7 @@ function SceneBody() {
       >
         <EntityMeshes
           onPick={(id, additive, point, ev) => {
-            if (tool === "length" || tool === "free") {
+            if (tool === "length" || tool === "free" || tool === "measure") {
               const placed = resolvePlacement(new THREE.Vector3(...point), ev);
               useAppStore.getState().setHoverPoint(placed.point, placed.face);
               dispatchClick(placed.point, id, additive);
@@ -277,39 +282,7 @@ function SceneBody() {
         </mesh>
       )}
 
-      {tool === "connector" &&
-        richJoints.map((j, i) => {
-          const ok = connectorFits(params.connectorKind, j);
-          return (
-            <group key={`j-${i}`} position={j.position}>
-              <mesh
-                onPointerDown={(e) => {
-                  if (e.button !== 0) return;
-                  e.stopPropagation();
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSceneClick(j.position, null, false);
-                }}
-              >
-                <sphereGeometry args={[28, 12, 12]} />
-                <meshBasicMaterial colorWrite={false} depthWrite={false} />
-              </mesh>
-              <mesh>
-                <sphereGeometry args={[ok ? 14 : 11, 12, 12]} />
-                <meshBasicMaterial color={ok ? "#3F6F5B" : "#C45C5C"} transparent opacity={ok ? 0.92 : 0.5} depthTest={false} />
-              </mesh>
-            </group>
-          );
-        })}
-      {tool === "connector" &&
-        richJoints.length === 0 &&
-        joints.map((j, i) => (
-          <mesh key={`lj-${i}`} position={j.position}>
-            <sphereGeometry args={[6, 10, 10]} />
-            <meshBasicMaterial color="#C47A3A" transparent opacity={0.85} />
-          </mesh>
-        ))}
+      <ContactBands />
 
       <SnapPlanes />
       <DraftGhost />

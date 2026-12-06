@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import type { ToolId } from "../types";
 import { negativeFromFace } from "../lib/align";
 import { dist } from "../lib/math";
-import { useAppStore } from "../store";
+import { SNAP_PRESETS, useAppStore } from "../store";
 import { finishFreeDraw, placeBoxAtOrigin } from "../tools";
 
 const TOOLS: { id: ToolId; key: string; label: string; stub?: boolean }[] = [
@@ -84,7 +84,26 @@ function renderParams(
   hover: ReturnType<typeof useAppStore.getState>["hoverPoint"],
   draft: ReturnType<typeof useAppStore.getState>["draft"],
 ) {
-  if (tool === "select") return null;
+  if (tool === "select") {
+    return (
+      <div className="param-row wrap">
+        <span className="hint-inline">對齊偏移</span>
+        <div className="seg offset-seg">
+          {SNAP_PRESETS.map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={params.snapStep === n ? "on" : ""}
+              onClick={() => setParams({ snapStep: n })}
+            >
+              {n === 0 ? "無" : n}
+            </button>
+          ))}
+        </div>
+        <span className="hint-inline">拖移時按此格點；點畫面參考數字可直接改距離。</span>
+      </div>
+    );
+  }
   if (tool === "length") {
     const autoNeg = negativeFromFace(params.axis, hoverFace?.normal, params.negative);
     let live: number | null = null;
@@ -249,7 +268,7 @@ function renderParams(
           </select>
         </Field>
         <span className="hint-inline">
-          先選種類，再點接點或面。約 90° 的 L／T 接點可放內置角槽（坐入兩槽中線）；雙通需兩支端面，三通需三支。端面接頭會自動縮短型材，不留空隙。
+          橙色帶＝尚未放連接件，藍色帶＝已有連接件。點接觸帶即可放置或選取。約 90° 的 L／T 接點可放內置角槽；雙通需兩支端面，三通需三支。
         </span>
       </div>
     );
@@ -296,7 +315,7 @@ function renderParams(
     );
   }
   if (tool === "measure") {
-    return <p className="hint-inline">點兩點量度距離（毫米）。量度線會留在場景，可刪除。</p>;
+    return <p className="hint-inline">點型材表面或兩點量度距離（毫米）。量度線會留在場景，可刪除。</p>;
   }
   return <p className="hint-inline">此工具稍後推出。</p>;
 }

@@ -8,6 +8,7 @@ import {
   findRichJoints,
   nearestRichJoint,
   placeConnectorAtJoint,
+  type ContactSite,
 } from "./lib/connectors";
 import {
   findJoints,
@@ -37,7 +38,14 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   const s = useAppStore.getState();
   const { tool, params, series, finish } = s;
 
-  if (hitId && tool !== "select" && tool !== "connector" && tool !== "length" && tool !== "free") {
+  if (
+    hitId &&
+    tool !== "select" &&
+    tool !== "connector" &&
+    tool !== "length" &&
+    tool !== "free" &&
+    tool !== "measure"
+  ) {
     const hit = s.entities.find((e) => e.id === hitId);
     if (hit?.kind === "profile") {
       const candidates = [hit.start, hit.end, barMid(hit)];
@@ -248,6 +256,23 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
     s.addEntities([makeMeasure(s.draft.start, point)]);
     s.setDraft(null);
   }
+}
+
+export function handleContactSite(site: ContactSite): void {
+  const s = useAppStore.getState();
+  if (site.occupied && site.connectorId) {
+    s.setSelected([site.connectorId]);
+    s.setToast("已選取此連接件。可刪除或改放另一種。");
+    return;
+  }
+  const bars = profileBars();
+  const result = placeConnectorAtJoint(s.params.connectorKind, site.joint, bars, s.finish, s.entities);
+  if (!result.ok) {
+    s.setToast(result.error);
+    return;
+  }
+  s.replaceEntities(result.entities, [result.connector.id]);
+  s.setToast(`已放置${site.series} ${labelKind(s.params.connectorKind)}`);
 }
 
 export function finishFreeDraw(): void {
