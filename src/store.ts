@@ -32,6 +32,8 @@ export interface ToolParams {
   connectorKind: ConnectorKind;
 }
 
+export const SNAP_PRESETS = [0, 5, 10, 15, 20, 25, 40, 50, 100] as const;
+
 const defaultParams: ToolParams = {
   length: 800,
   lengthMode: "axis",

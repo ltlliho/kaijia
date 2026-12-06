@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { DimEdit } from "../lib/dimensions";
 
 export type OverlayKind = "dim" | "offset" | "toolbar" | "live";
 
@@ -8,6 +9,7 @@ export interface OverlayItem {
   y: number;
   text: string;
   kind: OverlayKind;
+  edit?: DimEdit;
 }
 
 interface OverlayState {

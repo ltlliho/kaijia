@@ -87,6 +87,7 @@ export function raycastProfileFaces(
   origin: Vec3,
   direction: Vec3,
   faces: ProfileFace[],
+  pad = 0.6,
 ): FaceHit | null {
   let best: FaceHit | null = null;
   for (const face of faces) {
@@ -96,8 +97,8 @@ export function raycastProfileFaces(
     if (t < 0.5) continue;
     const point = add(origin, scale(direction, t));
     const d = sub(point, face.origin);
-    if (Math.abs(dot(d, face.u)) > face.halfU + 0.6) continue;
-    if (Math.abs(dot(d, face.v)) > face.halfV + 0.6) continue;
+    if (Math.abs(dot(d, face.u)) > face.halfU + pad) continue;
+    if (Math.abs(dot(d, face.v)) > face.halfV + pad) continue;
     const front = denom < 0;
     if (
       !best ||
@@ -350,7 +351,7 @@ export function snapMoveDelta(
   if (moving.length === 0 || others.length === 0) return out;
 
   let best = out[axis];
-  let bestErr = 12;
+  let bestErr = Math.max(14, step > 0 ? step * 0.55 : 16);
   for (const bar of moving) {
     const aabb = barAABB(bar);
     const faces = collectFaces(others);
@@ -358,7 +359,7 @@ export function snapMoveDelta(
       if (majorAxis(face.normal) !== axis) continue;
       const movingFace = delta[axis] >= 0 ? aabb.max[axis] : aabb.min[axis];
       const need = face.origin[axis] - movingFace;
-      const err = Math.abs(need - out[axis]);
+      const err = Math.abs(need - delta[axis]);
       if (err < bestErr) {
         bestErr = err;
         best = need;

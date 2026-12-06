@@ -497,6 +497,29 @@ button {
   color: #f3efe6;
 }
 
+.tool-params .offset-seg {
+  margin: 0;
+  flex-wrap: wrap;
+  max-width: 440px;
+  gap: 4px;
+}
+
+.tool-params .offset-seg button {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 4px 8px;
+  font-size: 11px;
+  background: #2a2824;
+  color: #f3efe6;
+  border-color: #5b5346;
+}
+
+.tool-params .offset-seg button.on {
+  background: #f4f0e6;
+  color: var(--ink);
+  border-color: #f4f0e6;
+}
+
 .text-btn.danger {
   border-color: #e2c4bc;
   color: var(--danger);
@@ -556,6 +579,23 @@ button {
   border-radius: 2px;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.dim-tag.dim-editable {
+  pointer-events: auto;
+  cursor: text;
+}
+
+.dim-tag.dim-editable:hover {
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.dim-tag.dim-edit {
+  pointer-events: auto;
+  width: 72px;
+  text-align: center;
+  padding: 2px 4px;
 }
 
 .dim-tag.offset-tag {

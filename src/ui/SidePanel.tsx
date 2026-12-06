@@ -3,7 +3,7 @@ import { BOM_HEADERS, bomToCsv, computeBom, downloadText } from "../lib/bom";
 import { entityLabel, replaceBarLength } from "../lib/construction";
 import { barAABB, barLength } from "../lib/geometry";
 import { round1 } from "../lib/math";
-import { useAppStore } from "../store";
+import { SNAP_PRESETS, useAppStore } from "../store";
 import type { Connector, Entity, Finish, Panel, ProfileBar, Series } from "../types";
 import { CONNECTOR_LABEL, FINISH_LABEL } from "../types";
 
@@ -61,15 +61,16 @@ function PartsTab() {
           ))}
         </div>
         <label className="field">
-          <span>格點 mm</span>
+          <span>對齊偏移 mm</span>
           <select
             value={params.snapStep}
             onChange={(e) => useAppStore.getState().setParams({ snapStep: Number(e.target.value) })}
           >
-            <option value={10}>10</option>
-            <option value={20}>20</option>
-            <option value={40}>40</option>
-            <option value={50}>50</option>
+            {SNAP_PRESETS.map((n) => (
+              <option key={n} value={n}>
+                {n === 0 ? "無格點" : `${n}`}
+              </option>
+            ))}
           </select>
         </label>
         <label className="field">

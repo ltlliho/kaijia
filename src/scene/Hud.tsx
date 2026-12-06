@@ -1,12 +1,11 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import * as THREE from "three";
-import type { DimSpec } from "../lib/dimensions";
-import { heightDim, lengthDim, profileReferenceDims, segmentDims } from "../lib/dimensions";
-import { axisDirFromFace, entityAnchor } from "../lib/align";
-import { add, dist, mid, scale } from "../lib/math";
+import { applyReferenceEdit, collectSceneDims, type DimEdit } from "../lib/dimensions";
+import { entityAnchor } from "../lib/align";
+import { add, dist, mid } from "../lib/math";
 import { useAppStore } from "../store";
-import type { ProfileBar, Vec3 } from "../types";
+import type { Vec3 } from "../types";
 import { useOverlay, type OverlayItem } from "./overlay";
 
 export function HudProjector({
@@ -26,51 +25,22 @@ export function HudProjector({
   const hoverFace = useAppStore((s) => s.hoverFace);
   const params = useAppStore((s) => s.params);
 
-  const specs = useMemo(() => {
-    const out: DimSpec[] = [];
-    const bars = entities.filter((e): e is ProfileBar => e.kind === "profile");
-    const selected = new Set(selectedIds);
-
-    for (const e of entities) {
-      if (e.kind === "measure") {
-        const d = lengthDim(`m-${e.id}`, e.start, e.end, 28);
-        if (d) out.push(d);
-      }
-    }
-
-    if (tool === "select" || tool === "measure") {
-      for (const bar of bars) {
-        if (!selected.has(bar.id)) continue;
-        out.push(...profileReferenceDims(bar, bars));
-      }
-    }
-
-    if (draft?.tool === "measure" && draft.start) {
-      const b = hover ?? draft.start;
-      out.push(...segmentDims("draft-measure", draft.start, b));
-    }
-
-    if (tool === "length" && params.lengthMode === "axis" && hover) {
-      const dir = axisDirFromFace(params.axis, params.negative, hoverFace?.normal);
-      const end = add(hover, scale(dir, params.length));
-      const L = lengthDim("place-L", hover, end, 36);
-      if (L) out.push(L);
-      const y = Math.min(hover[1], end[1]);
-      const h = heightDim("place-H", hover[0], hover[2], y, 36);
-      if (h) out.push(h);
-    }
-
-    if (tool === "length" && params.lengthMode === "points" && draft?.tool === "length" && draft.start && hover) {
-      out.push(...segmentDims("place-pts", draft.start, hover));
-    }
-
-    if (tool === "free" && draft?.tool === "free" && draft.points.length > 0 && hover) {
-      const lastPt = draft.points[draft.points.length - 1];
-      out.push(...segmentDims("free", lastPt, hover));
-    }
-
-    return out;
-  }, [entities, selectedIds, tool, draft, hover, hoverFace, params]);
+  const specs = useMemo(
+    () =>
+      collectSceneDims({
+        entities,
+        selectedIds,
+        tool,
+        draft,
+        hover,
+        hoverFace,
+        axis: params.axis,
+        negative: params.negative,
+        length: params.length,
+        lengthMode: params.lengthMode,
+      }),
+    [entities, selectedIds, tool, draft, hover, hoverFace, params],
+  );
 
   useFrame(() => {
     const items: OverlayItem[] = [];
@@ -89,7 +59,7 @@ export function HudProjector({
       if (dist(a, b) < 0.5) continue;
       const at = project(mid(a, b));
       if (!at) continue;
-      items.push({ id: spec.id, x: at.x, y: at.y, text: spec.label, kind: "dim" });
+      items.push({ id: spec.id, x: at.x, y: at.y, text: spec.label, kind: "dim", edit: spec.edit });
     }
 
     if (tool === "select" && selectedIds.length > 0) {
@@ -133,6 +103,16 @@ export function HudProjector({
 
 export function HudOverlay() {
   const items = useOverlay((s) => s.items);
+  const [editing, setEditing] = useState<{ id: string; value: string; edit: DimEdit } | null>(null);
+
+  const commitEdit = (raw: string, edit: DimEdit) => {
+    const n = Number(String(raw).replace(/[^\d.-]/g, ""));
+    setEditing(null);
+    if (!Number.isFinite(n) || n <= 0) return;
+    const s = useAppStore.getState();
+    s.commit(applyReferenceEdit(s.entities, edit, n));
+  };
+
   return (
     <div className="hud-layer" aria-hidden={false}>
       {items.map((item) => {
@@ -152,11 +132,39 @@ export function HudOverlay() {
             </div>
           );
         }
+        if (item.kind === "dim" && item.edit && editing?.id === item.id) {
+          return (
+            <input
+              key={item.id}
+              className="dim-tag dim-edit"
+              style={{ left: item.x, top: item.y }}
+              value={editing.value}
+              autoFocus
+              onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+              onBlur={() => commitEdit(editing.value, editing.edit)}
+              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitEdit(editing.value, editing.edit);
+                }
+                if (e.key === "Escape") setEditing(null);
+              }}
+            />
+          );
+        }
+        const editable = item.kind === "dim" && !!item.edit;
         return (
           <div
             key={item.id}
-            className={item.kind === "offset" ? "dim-tag offset-tag" : "dim-tag"}
+            className={item.kind === "offset" ? "dim-tag offset-tag" : editable ? "dim-tag dim-editable" : "dim-tag"}
             style={{ left: item.x, top: item.y }}
+            title={editable ? "點擊以編輯此參考數據" : undefined}
+            onPointerDown={(e) => {
+              if (!editable || !item.edit) return;
+              e.stopPropagation();
+              e.preventDefault();
+              setEditing({ id: item.id, value: item.text.replace(/\s*mm\s*$/i, ""), edit: item.edit });
+            }}
           >
             {item.text}
           </div>
@@ -165,4 +173,3 @@ export function HudOverlay() {
     </div>
   );
 }
-
