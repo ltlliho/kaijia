@@ -3,18 +3,10 @@ import { CONNECTOR_LABEL } from "./types";
 import { barMid, snapAngle } from "./lib/geometry";
 import { dist } from "./lib/math";
 import { negativeFromFace, snapEndToFace, snapToMatingFace } from "./lib/align";
+import { autoInnerConnectors, placeConnectorAtSite, type ContactSite } from "./lib/connectors";
 import {
-  autoInnerConnectors,
-  findRichJoints,
-  nearestRichJoint,
-  placeConnectorAtJoint,
-  type ContactSite,
-} from "./lib/connectors";
-import {
-  findJoints,
   makeMeasure,
   makePanel,
-  nearestJoint,
   parseNumberList,
   placeAxisBar,
   placeBoxFrame,
@@ -75,39 +67,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   }
 
   if (tool === "connector") {
-    const bars = profileBars();
-    const joints = findRichJoints(bars);
-    let target = point;
-    if (hitId) {
-      const hit = s.entities.find((e) => e.id === hitId);
-      if (hit?.kind === "connector") target = hit.position;
-    }
-    let site = nearestRichJoint(joints, target, 96);
-    if (hitId) {
-      const onBar = joints.filter((j) => j.members.some((m) => m.barId === hitId));
-      site = nearestRichJoint(onBar, target, 140) ?? site;
-    }
-    if (!site) {
-      const legacy = nearestJoint(findJoints(bars), target, 80);
-      if (!legacy) {
-        s.setToast("此面不能放置該連接件。請點兩支垂直相交的接點。");
-        return;
-      }
-      site = {
-        position: legacy.position,
-        series: legacy.series,
-        kind: "L",
-        members: [],
-        axes: [...legacy.axes],
-      };
-    }
-    const result = placeConnectorAtJoint(params.connectorKind, site, bars, finish, s.entities);
-    if (!result.ok) {
-      s.setToast(result.error);
-      return;
-    }
-    s.replaceEntities(result.entities, [result.connector.id]);
-    s.setToast(`已放置${site.series} ${labelKind(params.connectorKind)}`);
+    s.setToast("請指向橙色接觸帶放置連接件。");
     return;
   }
 
@@ -266,7 +226,7 @@ export function handleContactSite(site: ContactSite): void {
     return;
   }
   const bars = profileBars();
-  const result = placeConnectorAtJoint(s.params.connectorKind, site.joint, bars, s.finish, s.entities);
+  const result = placeConnectorAtSite(s.params.connectorKind, site, bars, s.finish, s.entities);
   if (!result.ok) {
     s.setToast(result.error);
     return;

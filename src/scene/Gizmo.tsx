@@ -1,7 +1,7 @@
 import { useThree } from "@react-three/fiber";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
-import { centroidOf, entityAnchor, snapMoveDelta, translateEntityDelta } from "../lib/align";
+import { centroidOf, entityAnchor, snapMoveDelta, translateSelectionWithFollowers } from "../lib/align";
 import { useAppStore } from "../store";
 import type { Entity, ProfileBar, Vec3 } from "../types";
 
@@ -77,7 +77,7 @@ export function MoveGizmo({
       const moving = snap.filter((ent): ent is ProfileBar => ent.kind === "profile" && ids.includes(ent.id));
       const step = useAppStore.getState().params.snapStep;
       const d = snapMoveDelta(raw, axis, step, moving, others);
-      const next = snap.map((ent) => (ids.includes(ent.id) ? translateEntityDelta(ent, d) : ent));
+      const next = translateSelectionWithFollowers(snap, ids, d);
       useAppStore.getState().applyLive(next);
       onOffset(d[axis]);
     };

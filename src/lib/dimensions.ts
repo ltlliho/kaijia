@@ -1,5 +1,5 @@
 import type { Axis, Entity, ProfileBar, ProfileFace, Vec3 } from "../types";
-import { axisDirFromFace, translateEntityDelta } from "./align";
+import { axisDirFromFace, translateSelectionWithFollowers } from "./align";
 import { barAABB, barDir, barMid, seriesSize } from "./geometry";
 import { add, cross, dist, len, majorAxis, mid, normalize, round1, scale, sub } from "./math";
 
@@ -296,7 +296,7 @@ function uniqueDims(dims: DimSpec[]): DimSpec[] {
 }
 
 export function applyReferenceEdit(entities: Entity[], edit: DimEdit, value: number): Entity[] {
-  const n = Math.max(0.1, value);
+  const n = edit.kind === "length" ? Math.max(1, value) : Math.max(0, value);
   const bar = entities.find((e): e is ProfileBar => e.kind === "profile" && e.id === edit.barId);
   if (!bar) return entities;
 
@@ -310,7 +310,7 @@ export function applyReferenceEdit(entities: Entity[], edit: DimEdit, value: num
     const aabb = barAABB(bar);
     const dy = n - aabb.min[1];
     if (Math.abs(dy) < 0.05) return entities;
-    return entities.map((e) => (e.id === bar.id ? translateEntityDelta(e, [0, dy, 0]) : e));
+    return translateSelectionWithFollowers(entities, [bar.id], [0, dy, 0]);
   }
 
   if (edit.kind === "clearance" && edit.otherId) {
@@ -325,7 +325,7 @@ export function applyReferenceEdit(entities: Entity[], edit: DimEdit, value: num
       dy = B.max[1] + n - A.min[1];
     }
     if (Math.abs(dy) < 0.05) return entities;
-    return entities.map((e) => (e.id === bar.id ? translateEntityDelta(e, [0, dy, 0]) : e));
+    return translateSelectionWithFollowers(entities, [bar.id], [0, dy, 0]);
   }
 
   if (edit.kind === "gap" && edit.otherId && edit.axis != null) {
@@ -341,7 +341,7 @@ export function applyReferenceEdit(entities: Entity[], edit: DimEdit, value: num
       delta[axis] = B.max[axis] + n - A.min[axis];
     }
     if (Math.abs(delta[axis]) < 0.05) return entities;
-    return entities.map((e) => (e.id === bar.id ? translateEntityDelta(e, delta) : e));
+    return translateSelectionWithFollowers(entities, [bar.id], delta);
   }
 
   return entities;

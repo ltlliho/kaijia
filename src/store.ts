@@ -80,6 +80,7 @@ interface SessionSlice {
   draft: Draft;
   hoverPoint: Vec3 | null;
   hoverFace: ProfileFace | null;
+  hoverSiteId: string | null;
   rightTab: RightTab;
   viewCommand: ViewCommand;
   toast: string | null;
@@ -90,7 +91,7 @@ interface SessionSlice {
   setSelected: (ids: string[], additive?: boolean) => void;
   clearSelected: () => void;
   setDraft: (draft: Draft) => void;
-  setHoverPoint: (p: Vec3 | null, face?: ProfileFace | null) => void;
+  setHoverPoint: (p: Vec3 | null, face?: ProfileFace | null, siteId?: string | null) => void;
   setRightTab: (tab: RightTab) => void;
   requestView: (type: "reset" | "frame") => void;
   setToast: (msg: string | null) => void;
@@ -155,6 +156,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   draft: null,
   hoverPoint: null,
   hoverFace: null,
+  hoverSiteId: null,
   rightTab: "parts",
   viewCommand: { type: "reset", nonce: 0 },
   toast: null,
@@ -319,7 +321,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   clearSelected: () => set({ selectedIds: [] }),
   setDraft: (draft) => set({ draft }),
-  setHoverPoint: (hoverPoint, hoverFace = null) => set({ hoverPoint, hoverFace }),
+  setHoverPoint: (hoverPoint, hoverFace = null, hoverSiteId = null) =>
+    set({ hoverPoint, hoverFace, hoverSiteId }),
   setRightTab: (rightTab) => set({ rightTab }),
   requestView: (type) => set({ viewCommand: { type, nonce: get().viewCommand.nonce + 1 } }),
   setToast: (toast) => {

@@ -208,9 +208,14 @@ export interface ContactSite {
   joint: RichJoint;
   occupied: boolean;
   connectorId: string | null;
+  /** Outer inner-corner of this side — where the orange/blue band sits. */
   position: Vec3;
   axes: Vec3[];
   series: Series;
+  /** In-slot pose of 內置角槽 on this side only. */
+  slotPosition: Vec3;
+  slotAxes: Vec3[];
+  pickPoints: Vec3[];
 }
 
 /** Inner-corner wrap pose sitting on the facing outer surfaces. */
@@ -247,33 +252,138 @@ export function contactBandPose(
   return { position: origin, axes: [ax0, ax1] };
 }
 
+function isUprightBar(bar: ProfileBar): boolean {
+  return Math.abs(barDir(bar)[1]) > 0.75;
+}
+
+function guestAndHost(
+  joint: RichJoint,
+  bars: ProfileBar[],
+): { guest: ProfileBar; host: ProfileBar } | null {
+  const mA = joint.members[0];
+  const mB = joint.members[1];
+  if (!mA || !mB) return null;
+  const barA = bars.find((b) => b.id === mA.barId);
+  const barB = bars.find((b) => b.id === mB.barId);
+  if (!barA || !barB) return null;
+  const upA = isUprightBar(barA);
+  const upB = isUprightBar(barB);
+  // Contact bands follow 圖二: a level rail against a 立柱, above and below.
+  if (upA === upB) return null;
+  const guest = upA ? barB : barA;
+  const host = upA ? barA : barB;
+  return { guest, host };
+}
+
+function hostFaceTowardGuest(host: ProfileBar, guest: ProfileBar, jointPos: Vec3): Vec3 {
+  const pH = closestPointOnBar(host, jointPos);
+  const pG = closestPointOnBar(guest, jointPos);
+  let n = reject(sub(pG, pH), barDir(host));
+  if (len(n) < 1) n = reject(sub(barMid(guest), pH), barDir(host));
+  if (len(n) < 0.1) n = reject(alongBarInside(guest, pH), barDir(host));
+  if (len(n) < 0.1) n = reject([1, 0, 0], barDir(host));
+  return normalize(n);
+}
+
+/** Distinct inner-corner sides around a joint (top/bottom of a rail, not one shared pose). */
+function guestSideNormals(guest: ProfileBar, host: ProfileBar): Vec3[] {
+  const dG = barDir(guest);
+  const dH = barDir(host);
+  const out: Vec3[] = [];
+  const push = (raw: Vec3) => {
+    const n = normalize(reject(raw, dG));
+    if (len(n) < 0.5) return;
+    if (out.some((s) => dot(s, n) > 0.85)) return;
+    out.push(n);
+  };
+  push([0, 1, 0]);
+  push([0, -1, 0]);
+  push(dH);
+  push(scale(dH, -1));
+  return out;
+}
+
+function sidePoses(
+  guest: ProfileBar,
+  host: ProfileBar,
+  guestFace: Vec3,
+  hostFace: Vec3,
+  jointPos: Vec3,
+  series: Series,
+): { band: { position: Vec3; axes: Vec3[] }; slot: { position: Vec3; axes: Vec3[] }; pickPoints: Vec3[] } {
+  const S = seriesSize(series);
+  const pG = closestPointOnBar(guest, jointPos);
+  const pH = closestPointOnBar(host, jointPos);
+  const floor = slotMetrics(series).floorFromCenter;
+  const alongG = alongBarInside(guest, pG);
+  const slotOrigin = slotFloorOrigin(pG, pH, guestFace, hostFace, floor);
+  const bandOrigin = slotFloorOrigin(pG, pH, guestFace, hostFace, S / 2 + 1.2);
+  const axes: Vec3[] = [alongG, guestFace];
+  const along = S * 1.15;
+  return {
+    band: { position: bandOrigin, axes },
+    slot: { position: slotOrigin, axes: [alongBarInside(guest, slotOrigin), guestFace] },
+    pickPoints: [
+      bandOrigin,
+      add(bandOrigin, scale(alongG, along / 2)),
+      add(bandOrigin, scale(guestFace, along / 2)),
+    ],
+  };
+}
+
 export function findContactSites(bars: ProfileBar[], connectors: Connector[]): ContactSite[] {
   const joints = findRichJoints(bars);
   const out: ContactSite[] = [];
   const seen = new Set<string>();
   for (const joint of joints) {
     if (joint.kind !== "L" && joint.kind !== "T") continue;
-    const pose = connectorPose("inner-corner", joint, bars);
-    const key = `${Math.round(pose.position[0] / 6)}:${Math.round(pose.position[1] / 6)}:${Math.round(pose.position[2] / 6)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    let connectorId: string | null = null;
-    for (const c of connectors) {
-      if (c.type !== "inner-corner" && c.type !== "outer-corner") continue;
-      if (dist(c.position, pose.position) < seriesSize(joint.series) * 0.9) {
-        connectorId = c.id;
-        break;
+    const pair = guestAndHost(joint, bars);
+    if (!pair) continue;
+    const { guest, host } = pair;
+    if (!isPerpendicular(barDir(guest), barDir(host))) continue;
+    const pG = closestPointOnBar(guest, joint.position);
+    const pH = closestPointOnBar(host, joint.position);
+    if (dist(pG, pH) > seriesSize(joint.series) * 1.25) continue;
+    const hostFace = hostFaceTowardGuest(host, guest, joint.position);
+    for (const guestFace of guestSideNormals(guest, host)) {
+      if (Math.abs(dot(guestFace, hostFace)) > 0.5) continue;
+      const poses = sidePoses(guest, host, guestFace, hostFace, joint.position, joint.series);
+      const key = `${Math.round(poses.slot.position[0] / 4)}:${Math.round(poses.slot.position[1] / 4)}:${Math.round(
+        poses.slot.position[2] / 4,
+      )}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `cband-${key}`,
+        joint,
+        occupied: false,
+        connectorId: null,
+        position: poses.band.position,
+        axes: poses.band.axes,
+        series: joint.series,
+        slotPosition: poses.slot.position,
+        slotAxes: poses.slot.axes,
+        pickPoints: poses.pickPoints,
+      });
+    }
+  }
+
+  for (const c of connectors) {
+    if (c.type !== "inner-corner" && c.type !== "outer-corner") continue;
+    let best: ContactSite | null = null;
+    let bestD = seriesSize(c.series) * 0.55;
+    for (const site of out) {
+      if (site.occupied) continue;
+      const d = dist(c.position, site.slotPosition);
+      if (d < bestD) {
+        bestD = d;
+        best = site;
       }
     }
-    out.push({
-      id: `cband-${key}`,
-      joint,
-      occupied: connectorId != null,
-      connectorId,
-      position: pose.position,
-      axes: pose.axes,
-      series: joint.series,
-    });
+    if (best) {
+      best.occupied = true;
+      best.connectorId = c.id;
+    }
   }
   return out;
 }
@@ -444,7 +554,7 @@ export function placeConnectorAtJoint(
 
   let next = existing.filter((e) => {
     if (e.kind !== "connector") return true;
-    return dist(e.position, joint.position) > 22;
+    return dist(e.position, pose.position) > 8;
   });
 
   if (kind === "end-2way" || kind === "end-3way") {
@@ -463,6 +573,31 @@ export function placeConnectorAtJoint(
     next = trimmed;
   }
 
+  return { ok: true, connector, entities: [...next, connector] };
+}
+
+export function placeConnectorAtSite(
+  kind: ConnectorKind,
+  site: ContactSite,
+  bars: ProfileBar[],
+  finish: Finish,
+  existing: Entity[],
+): { ok: true; connector: Connector; entities: Entity[] } | { ok: false; error: string } {
+  if (kind === "end-2way" || kind === "end-3way") {
+    return placeConnectorAtJoint(kind, site.joint, bars, finish, existing);
+  }
+  if (!connectorFits(kind, site.joint)) {
+    return { ok: false, error: mismatchMessage(kind, site.joint) };
+  }
+  const pose =
+    kind === "inner-corner"
+      ? { position: site.slotPosition, axes: site.slotAxes }
+      : connectorPose(kind, site.joint, bars);
+  const connector = makeConnector(site.series, finish, pose.position, pose.axes, kind);
+  const next = existing.filter((e) => {
+    if (e.kind !== "connector") return true;
+    return dist(e.position, pose.position) > 8;
+  });
   return { ok: true, connector, entities: [...next, connector] };
 }
 
