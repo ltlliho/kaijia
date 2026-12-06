@@ -63,6 +63,9 @@ function renderParams(
         <Field label="長度 mm">
           <Num value={params.length} onChange={(n) => setParams({ length: n })} />
         </Field>
+        <Field label="標高 mm">
+          <Num value={params.workHeight} min={0} onChange={(n) => setParams({ workHeight: n })} />
+        </Field>
         <Field label="方式">
           <select
             value={params.lengthMode}
@@ -99,6 +102,7 @@ function renderParams(
           />
           外角對齊
         </label>
+        <span className="hint-inline">畫面上的標高為離地（Y＝0）高度；可貼齊既有型材端點。</span>
       </div>
     );
   }
@@ -247,11 +251,11 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Num({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+function Num({ value, onChange, min = 1 }: { value: number; onChange: (n: number) => void; min?: number }) {
   return (
     <input
       type="number"
-      min={1}
+      min={min}
       step={1}
       value={value}
       onChange={(e) => onChange(Number(e.target.value) || 0)}

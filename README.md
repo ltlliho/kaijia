@@ -4,6 +4,14 @@
 
 這是獨立原作，與任何零件商城、報價或下單流程無關。畫面與操作都不是對既有產品的複製。
 
+## 線上使用
+
+無需安裝 Node。以瀏覽器開啟：
+
+**https://ltlliho.github.io/kaijia/**
+
+（GitHub Pages。若連結尚未生效，到倉庫 Settings → Pages → Build and deployment，Source 選 GitHub Actions。）
+
 ## 本機執行
 
 需要 Node.js 18 或更新版本。
