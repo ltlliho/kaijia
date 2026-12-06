@@ -2,7 +2,7 @@ import { Grid, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { snapEndToFace, snapToMatingFace } from "../lib/align";
+import { collectFaces, placementOnFace, raycastProfileFaces } from "../lib/align";
 import { connectorFits, findRichJoints } from "../lib/connectors";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
@@ -16,7 +16,7 @@ import { EntityMeshes } from "./Entities";
 import { MoveGizmo } from "./Gizmo";
 import { DrawFields, HudOverlay, HudProjector } from "./Hud";
 import { SnapPlanes } from "./SnapPlanes";
-import type { ProfileBar, Vec3 } from "../types";
+import type { ProfileBar, ProfileFace, Vec3 } from "../types";
 
 export function Viewport() {
   return (
@@ -61,6 +61,7 @@ export function Viewport() {
 function SceneBody() {
   const controls = useRef<any>(null);
   const drag = useRef({ x: 0, y: 0, down: false, moved: false });
+  const clickLock = useRef(0);
   const [moveOffset, setMoveOffset] = useState<number | null>(null);
   const tool = useAppStore((s) => s.tool);
   const params = useAppStore((s) => s.params);
@@ -114,41 +115,76 @@ function SceneBody() {
     c.update();
   }, [viewCommand, camera]);
 
-  const applyFaceSnap = (p: Vec3): Vec3 => {
-    if (tool !== "length" && tool !== "free") return p;
+  const faces = useMemo(() => collectFaces(bars), [bars]);
+
+  const drawingDir = (faceNormal: Vec3): Vec3 => {
     if (tool === "length" && params.lengthMode === "axis") {
-      const dir = params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
-      const hit = snapToMatingFace(p, dir, series, bars, params.outerAlign);
-      return hit ? hit.start : p;
+      return params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
     }
     if (tool === "length" && params.lengthMode === "points" && draft?.tool === "length" && draft.start) {
-      const hit = snapEndToFace(draft.start, p, series, bars, params.outerAlign);
-      return hit ? hit.start : p;
+      return alignedAxis(params.axis);
     }
-    if (tool === "free" && draft?.tool === "free" && draft.points.length > 0) {
-      const last = draft.points[draft.points.length - 1];
-      const hit = snapEndToFace(last, p, series, bars, params.outerAlign);
-      return hit ? hit.start : p;
-    }
-    const hit =
-      snapToMatingFace(p, [1, 0, 0], series, bars, params.outerAlign) ??
-      snapToMatingFace(p, [0, 0, 1], series, bars, params.outerAlign) ??
-      snapToMatingFace(p, [0, 1, 0], series, bars, params.outerAlign);
-    return hit ? hit.start : p;
+    return faceNormal;
   };
 
-  const resolvePoint = (raw: THREE.Vector3, ev?: { nativeEvent: PointerEvent | MouseEvent }): Vec3 => {
-    const canvas = gl.domElement;
-    const rect = canvas.getBoundingClientRect();
+  const pointerRay = (client: PointerEvent | MouseEvent): { origin: Vec3; dir: Vec3 } => {
+    const rect = gl.domElement.getBoundingClientRect();
+    const ox = client.clientX - rect.left;
+    const oy = client.clientY - rect.top;
+    const ndcX = (ox / size.width) * 2 - 1;
+    const ndcY = -(oy / size.height) * 2 + 1;
+    const origin = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    origin.copy(raycaster.ray.origin);
+    dir.copy(raycaster.ray.direction);
+    return { origin: [origin.x, origin.y, origin.z], dir: [dir.x, dir.y, dir.z] };
+  };
+
+  const resolvePlacement = (
+    raw: THREE.Vector3,
+    ev?: { nativeEvent: PointerEvent | MouseEvent },
+  ): { point: Vec3; face: ProfileFace | null } => {
     const client = ev?.nativeEvent;
+    const drawing = tool === "length" || tool === "free";
+    if (client && drawing) {
+      const ray = pointerRay(client);
+      const hit = raycastProfileFaces(ray.origin, ray.dir, faces);
+      if (hit) {
+        const host = bars.find((b) => b.id === hit.face.barId);
+        const dir = drawingDir(hit.face.normal);
+        const point = host
+          ? placementOnFace(hit.point, hit.face, host, series, dir, params.outerAlign)
+          : hit.point;
+        return { point, face: hit.face };
+      }
+    }
     if (client) {
+      const rect = gl.domElement.getBoundingClientRect();
       const ox = client.clientX - rect.left;
       const oy = client.clientY - rect.top;
       const px = tool === "connector" ? 36 : 16;
       const near = nearestSnapScreen(camera, size.width, size.height, ox, oy, snaps, px);
-      if (near) return applyFaceSnap(near.position);
+      if (near) return { point: near.position, face: null };
     }
-    return applyFaceSnap(snapWorkPlane([raw.x, raw.y, raw.z], params.snapStep, params.workHeight));
+    return {
+      point: snapWorkPlane([raw.x, raw.y, raw.z], params.snapStep, params.workHeight),
+      face: null,
+    };
+  };
+
+  const resolvePoint = (raw: THREE.Vector3, ev?: { nativeEvent: PointerEvent | MouseEvent }): Vec3 => {
+    const placed = resolvePlacement(raw, ev);
+    useAppStore.getState().setHoverPoint(placed.point, placed.face);
+    return placed.point;
+  };
+
+  const dispatchClick = (point: Vec3, hitId: string | null, additive: boolean) => {
+    const t = performance.now();
+    if (t - clickLock.current < 80) return;
+    clickLock.current = t;
+    handleSceneClick(point, hitId, additive);
   };
 
   return (
@@ -195,14 +231,14 @@ function SceneBody() {
               drag.current.moved = true;
             }
           }
-          useAppStore.getState().setHoverPoint(resolvePoint(e.point, e));
+          resolvePoint(e.point, e);
         }}
         onPointerUp={(e) => {
           const wasDrag = drag.current.moved;
           drag.current.down = false;
           if (e.button !== 0 || wasDrag) return;
           const p = resolvePoint(e.point, e);
-          handleSceneClick(p, null, e.nativeEvent.shiftKey);
+          dispatchClick(p, null, e.nativeEvent.shiftKey);
         }}
       >
         <planeGeometry args={[30000, 30000]} />
@@ -218,13 +254,19 @@ function SceneBody() {
 
       <group
         onPointerMove={(e) => {
-          useAppStore.getState().setHoverPoint(resolvePoint(e.point, e));
+          resolvePoint(e.point, e);
         }}
       >
         <EntityMeshes
-          onPick={(id, additive, point) => {
+          onPick={(id, additive, point, ev) => {
+            if (tool === "length" || tool === "free") {
+              const placed = resolvePlacement(new THREE.Vector3(...point), ev);
+              useAppStore.getState().setHoverPoint(placed.point, placed.face);
+              dispatchClick(placed.point, id, additive);
+              return;
+            }
             const near = nearestSnap(point, snaps, 28);
-            handleSceneClick(near ? applyFaceSnap(near.position) : applyFaceSnap(point), id, additive);
+            dispatchClick(near ? near.position : point, id, additive);
           }}
         />
       </group>

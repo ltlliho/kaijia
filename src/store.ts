@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Axis, ConnectorKind, Design, Entity, Finish, Plane, Series, ToolId, Vec3 } from "./types";
+import type { Axis, ConnectorKind, Design, Entity, Finish, Plane, ProfileFace, Series, ToolId, Vec3 } from "./types";
 import { cloneEntities } from "./lib/construction";
 import { loadLocal, saveLocal } from "./lib/persist";
 
@@ -77,6 +77,7 @@ interface SessionSlice {
   selectedIds: string[];
   draft: Draft;
   hoverPoint: Vec3 | null;
+  hoverFace: ProfileFace | null;
   rightTab: RightTab;
   viewCommand: ViewCommand;
   toast: string | null;
@@ -87,7 +88,7 @@ interface SessionSlice {
   setSelected: (ids: string[], additive?: boolean) => void;
   clearSelected: () => void;
   setDraft: (draft: Draft) => void;
-  setHoverPoint: (p: Vec3 | null) => void;
+  setHoverPoint: (p: Vec3 | null, face?: ProfileFace | null) => void;
   setRightTab: (tab: RightTab) => void;
   requestView: (type: "reset" | "frame") => void;
   setToast: (msg: string | null) => void;
@@ -151,6 +152,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedIds: [],
   draft: null,
   hoverPoint: null,
+  hoverFace: null,
   rightTab: "parts",
   viewCommand: { type: "reset", nonce: 0 },
   toast: null,
@@ -315,7 +317,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
   clearSelected: () => set({ selectedIds: [] }),
   setDraft: (draft) => set({ draft }),
-  setHoverPoint: (hoverPoint) => set({ hoverPoint }),
+  setHoverPoint: (hoverPoint, hoverFace = null) => set({ hoverPoint, hoverFace }),
   setRightTab: (rightTab) => set({ rightTab }),
   requestView: (type) => set({ viewCommand: { type, nonce: get().viewCommand.nonce + 1 } }),
   setToast: (toast) => {

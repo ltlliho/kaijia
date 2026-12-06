@@ -1,6 +1,18 @@
 export type Vec3 = [number, number, number];
 
 export type Series = "2020" | "3030" | "4040";
+
+/** One of the six faces of a profile, used for hover-ray placement. */
+export interface ProfileFace {
+  barId: string;
+  series: Series;
+  origin: Vec3;
+  normal: Vec3;
+  u: Vec3;
+  v: Vec3;
+  halfU: number;
+  halfV: number;
+}
 export type Finish = "natural" | "black" | "white";
 export type Axis = "x" | "y" | "z";
 export type Plane = "xz" | "xy" | "yz";

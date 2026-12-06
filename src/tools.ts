@@ -1,6 +1,7 @@
-import type { Entity, Vec3 } from "./types";
-import { alignedAxis, barMid, snapAngle } from "./lib/geometry";
-import { dist, scale } from "./lib/math";
+import type { ConnectorKind, Entity, Vec3 } from "./types";
+import { CONNECTOR_LABEL } from "./types";
+import { barMid, snapAngle } from "./lib/geometry";
+import { dist } from "./lib/math";
 import { snapEndToFace, snapToMatingFace } from "./lib/align";
 import {
   autoInnerConnectors,
@@ -36,7 +37,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   const s = useAppStore.getState();
   const { tool, params, series, finish } = s;
 
-  if (hitId && tool !== "select" && tool !== "connector") {
+  if (hitId && tool !== "select" && tool !== "connector" && tool !== "length" && tool !== "free") {
     const hit = s.entities.find((e) => e.id === hitId);
     if (hit?.kind === "profile") {
       const candidates = [hit.start, hit.end, barMid(hit)];
@@ -103,29 +104,26 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   }
 
   if (tool === "length") {
+    const fromFace = !!s.hoverFace;
     if (params.lengthMode === "axis") {
-      const dir = params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
-      const snap = snapToMatingFace(point, dir, series, profileBars(), params.outerAlign);
       const bar = placeAxisBar({
         series,
         finish,
-        origin: snap ? snap.start : point,
+        origin: point,
         axis: params.axis,
         length: params.length,
         outer: params.outerAlign,
         negative: params.negative,
-        prealigned: !!snap,
+        prealigned: fromFace,
       });
       commitWithAutos([bar.id], [bar]);
       return;
     }
     if (!s.draft || s.draft.tool !== "length" || !s.draft.start) {
-      const snap = snapToMatingFace(point, alignedAxis(params.axis), series, profileBars(), params.outerAlign)
-        ?? snapToMatingFace(point, [0, 1, 0], series, profileBars(), params.outerAlign);
-      s.setDraft({ tool: "length", start: snap ? snap.start : point });
+      s.setDraft({ tool: "length", start: point });
       return;
     }
-    const endSnap = snapEndToFace(s.draft.start, point, series, profileBars(), params.outerAlign);
+    const endSnap = fromFace ? null : snapEndToFace(s.draft.start, point, series, profileBars(), params.outerAlign);
     const end = endSnap ? endSnap.start : point;
     const bar = placeTwoPointBar({ series, finish, start: s.draft.start, end });
     s.setDraft(null);
@@ -168,15 +166,17 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
     const draft = s.draft?.tool === "free" ? s.draft : { tool: "free" as const, points: [] as Vec3[] };
     const barsNow = profileBars();
     let next = point;
-    if (draft.points.length === 0) {
-      const snap =
-        snapToMatingFace(point, [1, 0, 0], series, barsNow, params.outerAlign) ??
-        snapToMatingFace(point, [0, 0, 1], series, barsNow, params.outerAlign) ??
-        snapToMatingFace(point, [0, 1, 0], series, barsNow, params.outerAlign);
-      if (snap) next = snap.start;
-    } else {
-      const endSnap = snapEndToFace(draft.points[draft.points.length - 1], point, series, barsNow, params.outerAlign);
-      if (endSnap) next = endSnap.start;
+    if (!s.hoverFace) {
+      if (draft.points.length === 0) {
+        const snap =
+          snapToMatingFace(point, [1, 0, 0], series, barsNow, params.outerAlign) ??
+          snapToMatingFace(point, [0, 0, 1], series, barsNow, params.outerAlign) ??
+          snapToMatingFace(point, [0, 1, 0], series, barsNow, params.outerAlign);
+        if (snap) next = snap.start;
+      } else {
+        const endSnap = snapEndToFace(draft.points[draft.points.length - 1], point, series, barsNow, params.outerAlign);
+        if (endSnap) next = endSnap.start;
+      }
     }
     const points = [...draft.points, next];
     if (points.length >= 2) {
@@ -257,9 +257,6 @@ export function placeBoxAtOrigin(): void {
   handleSceneClick([0, 0, 0], null, false);
 }
 
-function labelKind(kind: string): string {
-  if (kind === "outer-corner") return "外角碼";
-  if (kind === "end-2way") return "雙通端面";
-  if (kind === "end-3way") return "三通端面";
-  return "內置角槽";
+function labelKind(kind: ConnectorKind): string {
+  return CONNECTOR_LABEL[kind];
 }
