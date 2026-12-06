@@ -38,6 +38,14 @@ export function dist(a: Vec3, b: Vec3): number {
   return len(sub(a, b));
 }
 
+/** Ray vs the y = `y` plane. */
+export function intersectYPlane(origin: Vec3, dir: Vec3, y: number): Vec3 | null {
+  if (Math.abs(dir[1]) < 1e-9) return null;
+  const t = (y - origin[1]) / dir[1];
+  if (t < 0.2) return null;
+  return add(origin, scale(dir, t));
+}
+
 export function normalize(a: Vec3): Vec3 {
   const l = len(a);
   if (l < 1e-9) return [0, 0, 0];

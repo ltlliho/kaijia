@@ -153,21 +153,35 @@ export function HudOverlay() {
           );
         }
         const editable = item.kind === "dim" && !!item.edit;
+        const cls = item.kind === "offset" ? "dim-tag offset-tag" : editable ? "dim-tag dim-editable" : "dim-tag";
+        const style = { left: item.x, top: item.y };
+        if (!editable) {
+          return (
+            <div key={item.id} className={cls} style={style}>
+              {item.text}
+            </div>
+          );
+        }
         return (
-          <div
+          <button
+            type="button"
             key={item.id}
-            className={item.kind === "offset" ? "dim-tag offset-tag" : editable ? "dim-tag dim-editable" : "dim-tag"}
-            style={{ left: item.x, top: item.y }}
-            title={editable ? "點擊以編輯此參考數據" : undefined}
+            className={cls}
+            style={style}
+            title="點擊以編輯此參考數據"
             onPointerDown={(e) => {
-              if (!editable || !item.edit) return;
               e.stopPropagation();
               e.preventDefault();
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              e.preventDefault();
+              if (!item.edit) return;
               setEditing({ id: item.id, value: item.text.replace(/\s*mm\s*$/i, ""), edit: item.edit });
             }}
           >
             {item.text}
-          </div>
+          </button>
         );
       })}
     </div>

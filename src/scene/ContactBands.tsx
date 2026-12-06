@@ -3,7 +3,6 @@ import * as THREE from "three";
 import { findContactSites, type ContactSite } from "../lib/connectors";
 import { seriesSize } from "../lib/geometry";
 import { useAppStore } from "../store";
-import { handleContactSite } from "../tools";
 import type { Connector, ProfileBar, Vec3 } from "../types";
 
 function bandQuaternion(axes: Vec3[]): THREE.Quaternion {
@@ -38,52 +37,22 @@ export function ContactBands() {
 
 function ContactBandMesh({ site }: { site: ContactSite }) {
   const S = seriesSize(site.series);
-  const t = Math.max(6, S * 0.18);
-  const along = S * 1.12;
-  const wrap = S + t * 0.35;
+  const t = Math.max(7, S * 0.2);
+  const along = S * 1.15;
+  const wrap = S * 0.95;
   const color = site.occupied ? "#3A5FDB" : "#E08A2A";
   const quat = useMemo(() => bandQuaternion(site.axes), [site.axes]);
-  const pick = (ev: { stopPropagation: () => void; button?: number }) => {
-    if (ev.button != null && ev.button !== 0) return;
-    ev.stopPropagation();
-    handleContactSite(site);
-  };
+  const opacity = site.occupied ? 0.58 : 0.5;
 
   return (
-    <group position={site.position} quaternion={quat} renderOrder={8}>
-      <mesh
-        position={[along / 2, t / 2, wrap / 2]}
-        onPointerDown={pick}
-        onClick={pick}
-        renderOrder={8}
-      >
+    <group position={site.position} quaternion={quat} renderOrder={20}>
+      <mesh position={[along / 2, t / 2, wrap / 2]} renderOrder={20}>
         <boxGeometry args={[along, t, wrap]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={site.occupied ? 0.5 : 0.46}
-          depthWrite={false}
-          depthTest
-        />
+        <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
       </mesh>
-      <mesh
-        position={[t / 2, along / 2, wrap / 2]}
-        onPointerDown={pick}
-        onClick={pick}
-        renderOrder={8}
-      >
+      <mesh position={[t / 2, along / 2, wrap / 2]} renderOrder={20}>
         <boxGeometry args={[t, along, wrap]} />
-        <meshBasicMaterial
-          color={color}
-          transparent
-          opacity={site.occupied ? 0.5 : 0.46}
-          depthWrite={false}
-          depthTest
-        />
-      </mesh>
-      <mesh position={[along * 0.35, along * 0.35, wrap / 2]} onPointerDown={pick} onClick={pick}>
-        <boxGeometry args={[along * 0.9, along * 0.9, wrap + 8]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        <meshBasicMaterial color={color} transparent opacity={opacity} depthTest={false} depthWrite={false} />
       </mesh>
     </group>
   );

@@ -572,18 +572,23 @@ button {
   background: var(--cream-2);
   color: var(--ink);
   border: 1px solid var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  padding: 1px 6px;
+  padding: 3px 8px;
   border-radius: 2px;
   white-space: nowrap;
   pointer-events: none;
+  min-height: 22px;
 }
 
 .dim-tag.dim-editable {
   pointer-events: auto;
   cursor: text;
+  z-index: 6;
+  font: inherit;
+  appearance: none;
+  -webkit-appearance: none;
 }
 
 .dim-tag.dim-editable:hover {
