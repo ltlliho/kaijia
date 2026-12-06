@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { Axis, Design, Entity, Finish, Plane, Series, ToolId, Vec3 } from "./types";
+import type { Axis, ConnectorKind, Design, Entity, Finish, Plane, Series, ToolId, Vec3 } from "./types";
 import { cloneEntities } from "./lib/construction";
 import { loadLocal, saveLocal } from "./lib/persist";
 
@@ -29,6 +29,7 @@ export interface ToolParams {
   panelMode: "size" | "points";
   workHeight: number;
   snapStep: number;
+  connectorKind: ConnectorKind;
 }
 
 const defaultParams: ToolParams = {
@@ -55,6 +56,7 @@ const defaultParams: ToolParams = {
   panelMode: "size",
   workHeight: 0,
   snapStep: 20,
+  connectorKind: "inner-corner",
 };
 
 export type Draft =
@@ -78,6 +80,8 @@ interface SessionSlice {
   rightTab: RightTab;
   viewCommand: ViewCommand;
   toast: string | null;
+  gizmoActive: boolean;
+  setGizmoActive: (on: boolean) => void;
   setTool: (tool: ToolId) => void;
   setParams: (patch: Partial<ToolParams>) => void;
   setSelected: (ids: string[], additive?: boolean) => void;
@@ -102,6 +106,10 @@ interface DesignSlice {
   commit: (entities: Entity[], extras?: Partial<Pick<Design, "projectName" | "series" | "finish">>) => void;
   addEntities: (list: Entity[]) => void;
   updateEntities: (ids: string[], mut: (e: Entity) => Entity) => void;
+  beginEdit: () => void;
+  applyLive: (entities: Entity[]) => void;
+  endEdit: () => void;
+  replaceEntities: (entities: Entity[], selectIds?: string[]) => void;
   removeSelected: () => void;
   duplicateSelected: () => void;
   replaceDesign: (design: Design, recordHistory?: boolean) => void;
@@ -146,6 +154,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   rightTab: "parts",
   viewCommand: { type: "reset", nonce: 0 },
   toast: null,
+  gizmoActive: false,
+  setGizmoActive: (gizmoActive) => set({ gizmoActive }),
 
   setProjectName: (projectName) => {
     set({ projectName });
@@ -204,6 +214,25 @@ export const useAppStore = create<AppState>((set, get) => ({
     const setIds = new Set(ids);
     const next = get().entities.map((e) => (setIds.has(e.id) ? mut(e) : e));
     get().commit(next);
+  },
+
+  beginEdit: () => {
+    const s = get();
+    const past = [...s.past, snapOf(s)].slice(-HISTORY_LIMIT);
+    set({ past, future: [] });
+  },
+
+  applyLive: (entities) => {
+    set({ entities });
+  },
+
+  endEdit: () => {
+    persistSoon();
+  },
+
+  replaceEntities: (entities, selectIds) => {
+    get().commit(entities);
+    if (selectIds) set({ selectedIds: selectIds });
   },
 
   removeSelected: () => {

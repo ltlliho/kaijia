@@ -1,10 +1,11 @@
 import { useEffect, useMemo } from "react";
 import { BOM_HEADERS, bomToCsv, computeBom, downloadText } from "../lib/bom";
 import { entityLabel, replaceBarLength } from "../lib/construction";
-import { barLength } from "../lib/geometry";
+import { barAABB, barLength } from "../lib/geometry";
+import { round1 } from "../lib/math";
 import { useAppStore } from "../store";
-import type { Entity, Finish, Panel, ProfileBar, Series } from "../types";
-import { FINISH_LABEL } from "../types";
+import type { Connector, Entity, Finish, Panel, ProfileBar, Series } from "../types";
+import { CONNECTOR_LABEL, FINISH_LABEL } from "../types";
 
 export function SidePanel() {
   const tab = useAppStore((s) => s.rightTab);
@@ -81,10 +82,10 @@ function PartsTab() {
         </label>
       </section>
 
-      <PropertyEditor selected={selected} />
+      <PropertyEditor selected={selected} sceneCount={entities.length} />
 
       <section className="grow">
-        <h2>場景物件</h2>
+        <h2>場景物件（{entities.length}）</h2>
         {entities.length === 0 ? (
           <p className="muted">尚未放置構件。可用箱體骨架，或載入範例。</p>
         ) : (
@@ -107,23 +108,28 @@ function PartsTab() {
   );
 }
 
-function PropertyEditor({ selected }: { selected: Entity[] }) {
+function PropertyEditor({ selected, sceneCount }: { selected: Entity[]; sceneCount: number }) {
   if (selected.length === 0) {
     return (
       <section>
         <h2>內容</h2>
-        <p className="muted">未有選取。</p>
+        <p className="muted">未有選取。下方為場景全部 {sceneCount} 件。</p>
       </section>
     );
   }
 
   const profiles = selected.filter((e): e is ProfileBar => e.kind === "profile");
   const panels = selected.filter((e): e is Panel => e.kind === "panel");
-  const connectors = selected.filter((e) => e.kind === "connector");
+  const connectors = selected.filter((e): e is Connector => e.kind === "connector");
+  const bar = profiles[0];
+  const yMin = bar ? barAABB(bar).min[1] : 0;
 
   return (
     <section>
-      <h2>內容 · {selected.length} 件</h2>
+      <h2>內容</h2>
+      <p className="muted">
+        已選 <strong>{selected.length}</strong> 件　·　場景共 {sceneCount} 件
+      </p>
       <div className="param-row wrap">
         <button type="button" className="text-btn" onClick={() => useAppStore.getState().duplicateSelected()}>
           複製
@@ -133,25 +139,70 @@ function PropertyEditor({ selected }: { selected: Entity[] }) {
         </button>
       </div>
       {profiles.length > 0 && (
-        <label className="field">
-          <span>型材長度 mm</span>
-          <input
-            type="number"
-            defaultValue={Math.round(barLength(profiles[0]))}
-            key={profiles.map((p) => p.id).join() + barLength(profiles[0])}
-            onBlur={(e) => {
-              const n = Number(e.target.value);
-              if (!n) return;
-              useAppStore.getState().updateEntities(
-                profiles.map((p) => p.id),
-                (ent) => (ent.kind === "profile" ? replaceBarLength(ent, n) : ent),
-              );
-            }}
-          />
-        </label>
+        <>
+          <label className="field">
+            <span>型材長度 mm</span>
+            <input
+              type="number"
+              step={0.1}
+              defaultValue={round1(barLength(bar)).toFixed(1)}
+              key={profiles.map((p) => p.id).join() + barLength(bar)}
+              onBlur={(e) => {
+                const n = Number(e.target.value);
+                if (!n) return;
+                useAppStore.getState().updateEntities(
+                  profiles.map((p) => p.id),
+                  (ent) => (ent.kind === "profile" ? replaceBarLength(ent, n) : ent),
+                );
+              }}
+            />
+          </label>
+          <p className="muted">離地高度 {round1(Math.max(0, yMin)).toFixed(1)} mm</p>
+          <label className="field">
+            <span>系列</span>
+            <select
+              value={bar.series}
+              onChange={(e) => {
+                const series = e.target.value as Series;
+                useAppStore.getState().updateEntities(
+                  profiles.map((p) => p.id),
+                  (ent) => (ent.kind === "profile" ? { ...ent, series } : ent),
+                );
+                useAppStore.setState({ series });
+              }}
+            >
+              <option value="2020">2020</option>
+              <option value="3030">3030</option>
+              <option value="4040">4040</option>
+            </select>
+          </label>
+          <label className="field">
+            <span>顏色</span>
+            <select
+              value={bar.finish}
+              onChange={(e) => {
+                const finish = e.target.value as Finish;
+                useAppStore.getState().updateEntities(
+                  profiles.map((p) => p.id),
+                  (ent) => (ent.kind === "profile" ? { ...ent, finish } : ent),
+                );
+                useAppStore.setState({ finish });
+              }}
+            >
+              <option value="natural">{FINISH_LABEL.natural}</option>
+              <option value="black">{FINISH_LABEL.black}</option>
+              <option value="white">{FINISH_LABEL.white}</option>
+            </select>
+          </label>
+        </>
       )}
       {panels.length === 1 && <PanelFields panel={panels[0]} />}
-      {connectors.length > 0 && <p className="muted">內置角槽可刪除後重新吸附到接點。</p>}
+      {connectors.length > 0 && (
+        <p className="muted">
+          {connectors.map((c) => `${c.series} ${CONNECTOR_LABEL[c.type]}`).join("、")}
+          。可刪除後用「添加連接件」改放。
+        </p>
+      )}
     </section>
   );
 }

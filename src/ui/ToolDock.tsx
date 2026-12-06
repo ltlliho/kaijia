@@ -11,7 +11,7 @@ const TOOLS: { id: ToolId; key: string; label: string; stub?: boolean }[] = [
   { id: "free", key: "E", label: "連續繪製" },
   { id: "angle", key: "A", label: "斜角型材" },
   { id: "corner-cut", key: "C", label: "角切割", stub: true },
-  { id: "connector", key: "N", label: "內置角槽" },
+  { id: "connector", key: "N", label: "添加連接件" },
   { id: "panel", key: "P", label: "層板" },
   { id: "measure", key: "M", label: "量度" },
 ];
@@ -61,10 +61,10 @@ function renderParams(
     return (
       <div className="param-row">
         <Field label="長度 mm">
-          <Num value={params.length} onChange={(n) => setParams({ length: n })} />
+          <Num id="kaijia-dock-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
         </Field>
         <Field label="標高 mm">
-          <Num value={params.workHeight} min={0} onChange={(n) => setParams({ workHeight: n })} />
+          <Num id="kaijia-dock-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
         </Field>
         <Field label="方式">
           <select
@@ -167,7 +167,13 @@ function renderParams(
   if (tool === "free") {
     return (
       <div className="param-row">
-        <span className="hint-inline">連續點選端點，每段生成一支型材。Enter 結束。</span>
+        <Field label="長度 mm">
+          <Num id="kaijia-free-length" value={params.length} step={0.1} onChange={(n) => setParams({ length: n })} />
+        </Field>
+        <Field label="標高 mm">
+          <Num id="kaijia-free-height" value={params.workHeight} min={0} step={0.1} onChange={(n) => setParams({ workHeight: n })} />
+        </Field>
+        <span className="hint-inline">連續點選端點，每段貼齊既有面。Enter 結束。Tab 切換長度／標高。</span>
         <button type="button" className="text-btn" onClick={() => finishFreeDraw()}>
           結束此折線
         </button>
@@ -193,7 +199,24 @@ function renderParams(
     );
   }
   if (tool === "connector") {
-    return <p className="hint-inline">橙色球為可吸附接點。點一下放置內置角槽。</p>;
+    return (
+      <div className="param-row wrap">
+        <Field label="連接件">
+          <select
+            value={params.connectorKind}
+            onChange={(e) => setParams({ connectorKind: e.target.value as typeof params.connectorKind })}
+          >
+            <option value="inner-corner">內角碼</option>
+            <option value="outer-corner">外角碼</option>
+            <option value="end-2way">雙通端面</option>
+            <option value="end-3way">三通端面</option>
+          </select>
+        </Field>
+        <span className="hint-inline">
+          先選種類，再點接點或面。約 90° 的 L／T 接點可放角碼；雙通需兩支端面，三通需三支。端面接頭會自動縮短型材，不留空隙。
+        </span>
+      </div>
+    );
   }
   if (tool === "panel") {
     return (
@@ -251,12 +274,25 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Num({ value, onChange, min = 1 }: { value: number; onChange: (n: number) => void; min?: number }) {
+function Num({
+  value,
+  onChange,
+  min = 1,
+  step = 1,
+  id,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  min?: number;
+  step?: number;
+  id?: string;
+}) {
   return (
     <input
+      id={id}
       type="number"
       min={min}
-      step={1}
+      step={step}
       value={value}
       onChange={(e) => onChange(Number(e.target.value) || 0)}
     />

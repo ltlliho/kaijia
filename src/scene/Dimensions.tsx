@@ -1,9 +1,9 @@
-import { Html, Line } from "@react-three/drei";
+import { Line } from "@react-three/drei";
 import { useMemo } from "react";
 import type { DimSpec } from "../lib/dimensions";
 import { heightDim, lengthDim, profileReferenceDims, segmentDims } from "../lib/dimensions";
 import type { Vec3 } from "../types";
-import { add, dist, mid, scale, sub } from "../lib/math";
+import { add, dist, scale, sub } from "../lib/math";
 import { useAppStore } from "../store";
 import type { ProfileBar } from "../types";
 
@@ -55,6 +55,10 @@ export function SceneDimensions() {
       out.push(...segmentDims("place-pts", draft.start, hover));
     }
 
+    if (tool === "free" && draft?.tool === "free" && draft.points.length > 0 && hover) {
+      out.push(...segmentDims("free", draft.points[draft.points.length - 1], hover));
+    }
+
     return out;
   }, [entities, selectedIds, tool, draft, hover, params]);
 
@@ -71,7 +75,6 @@ function DimensionMark({ spec }: { spec: DimSpec }) {
   const a = add(spec.a, spec.offset);
   const b = add(spec.b, spec.offset);
   if (dist(a, b) < 0.5) return null;
-  const labelAt = mid(a, b);
   const tick = scale(spec.offset, 0.22);
   return (
     <group>
@@ -80,9 +83,6 @@ function DimensionMark({ spec }: { spec: DimSpec }) {
       <Line points={[a, b]} color={INK} lineWidth={1.15} />
       <Line points={[add(a, tick), sub(a, tick)]} color={INK} lineWidth={1} />
       <Line points={[add(b, tick), sub(b, tick)]} color={INK} lineWidth={1} />
-      <Html position={labelAt} center style={{ pointerEvents: "none" }} zIndexRange={[30, 0]}>
-        <div className="dim-tag">{spec.label}</div>
-      </Html>
     </group>
   );
 }

@@ -34,7 +34,7 @@ function labelTool(id: string): string {
     free: "連續繪製",
     angle: "斜角型材",
     "corner-cut": "角切割",
-    connector: "內置角槽",
+    connector: "添加連接件",
     panel: "層板",
     measure: "量度",
   };

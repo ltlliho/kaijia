@@ -1,0 +1,301 @@
+import type { Connector, ConnectorKind, Entity, Finish, ProfileBar, Series, Vec3 } from "../types";
+import { CONNECTOR_LABEL } from "../types";
+import { makeConnector } from "./construction";
+import { barAABB, barDir, seriesSize } from "./geometry";
+import { add, dist, isPerpendicular, majorAxis, normalize, scale } from "./math";
+
+export interface JointMember {
+  barId: string;
+  dir: Vec3;
+  atStart: boolean;
+  isEnd: boolean;
+}
+
+export type JointKind = "L" | "T" | "3way";
+
+export interface RichJoint {
+  position: Vec3;
+  series: Series;
+  kind: JointKind;
+  members: JointMember[];
+  axes: Vec3[];
+}
+
+function endEps(series: Series): number {
+  return seriesSize(series) + 10;
+}
+
+function nearEnd(bar: ProfileBar, point: Vec3): { atStart: boolean; isEnd: boolean } | null {
+  const eps = endEps(bar.series);
+  const ds = dist(point, bar.start);
+  const de = dist(point, bar.end);
+  if (ds <= eps && ds <= de) return { atStart: true, isEnd: true };
+  if (de <= eps) return { atStart: false, isEnd: true };
+  const aabb = barAABB(bar);
+  const s = seriesSize(bar.series);
+  const inside =
+    point[0] >= aabb.min[0] - 4 &&
+    point[0] <= aabb.max[0] + 4 &&
+    point[1] >= aabb.min[1] - 4 &&
+    point[1] <= aabb.max[1] + 4 &&
+    point[2] >= aabb.min[2] - 4 &&
+    point[2] <= aabb.max[2] + 4;
+  if (inside) return { atStart: ds <= de, isEnd: Math.min(ds, de) < s * 0.85 };
+  return null;
+}
+
+function clusterEndpoints(points: Vec3[], radius: number): Vec3[][] {
+  const used = new Array(points.length).fill(false);
+  const groups: Vec3[][] = [];
+  for (let i = 0; i < points.length; i++) {
+    if (used[i]) continue;
+    const group = [points[i]];
+    used[i] = true;
+    for (let j = i + 1; j < points.length; j++) {
+      if (used[j]) continue;
+      if (dist(points[i], points[j]) <= radius) {
+        group.push(points[j]);
+        used[j] = true;
+      }
+    }
+    groups.push(group);
+  }
+  return groups;
+}
+
+export function findRichJoints(bars: ProfileBar[]): RichJoint[] {
+  const seeds: Vec3[] = [];
+  let maxS = 40;
+  for (const bar of bars) {
+    seeds.push(bar.start, bar.end);
+    maxS = Math.max(maxS, seriesSize(bar.series));
+  }
+  const groups = clusterEndpoints(seeds, maxS + 12);
+
+  const joints: RichJoint[] = [];
+  const seen = new Set<string>();
+
+  for (const pts of groups) {
+    const pos: Vec3 = [
+      pts.reduce((s, p) => s + p[0], 0) / pts.length,
+      pts.reduce((s, p) => s + p[1], 0) / pts.length,
+      pts.reduce((s, p) => s + p[2], 0) / pts.length,
+    ];
+    const members: JointMember[] = [];
+    let series: Series | null = null;
+    for (const bar of bars) {
+      const hit = nearEnd(bar, pos);
+      if (!hit) continue;
+      if (!series) series = bar.series;
+      if (bar.series !== series) continue;
+      const dir = hit.atStart ? barDir(bar) : scale(barDir(bar), -1);
+      members.push({ barId: bar.id, dir: normalize(dir), atStart: hit.atStart, isEnd: hit.isEnd });
+    }
+    if (members.length < 2 || !series) continue;
+
+    const ends = members.filter((m) => m.isEnd);
+    let kind: JointKind | null = null;
+    if (ends.length >= 3) {
+      const dirs = uniqueAxes(ends.map((m) => m.dir));
+      if (dirs.length >= 3) kind = "3way";
+      else if (dirs.length === 2 && isPerpendicular(dirs[0], dirs[1])) kind = "L";
+    } else if (ends.length === 2) {
+      if (isPerpendicular(ends[0].dir, ends[1].dir)) kind = "L";
+    } else if (ends.length === 1 && members.length >= 2) {
+      const side = members.find((m) => !m.isEnd);
+      if (side && isPerpendicular(ends[0].dir, barDirFromId(bars, side.barId))) kind = "T";
+    }
+    if (!kind) continue;
+
+    const key = `${Math.round(pos[0] / 8)}:${Math.round(pos[1] / 8)}:${Math.round(pos[2] / 8)}:${kind}:${members
+      .map((m) => m.barId)
+      .sort()
+      .join("/")}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    joints.push({
+      position: pos,
+      series,
+      kind,
+      members,
+      axes: uniqueAxes(members.map((m) => m.dir)).slice(0, 3),
+    });
+  }
+
+  return joints;
+}
+
+function barDirFromId(bars: ProfileBar[], id: string): Vec3 {
+  const b = bars.find((x) => x.id === id);
+  return b ? barDir(b) : [1, 0, 0];
+}
+
+function uniqueAxes(dirs: Vec3[]): Vec3[] {
+  const out: Vec3[] = [];
+  for (const d of dirs) {
+    const n = normalize(d);
+    if (out.some((o) => Math.abs(o[0] * n[0] + o[1] * n[1] + o[2] * n[2]) > 0.85)) continue;
+    out.push(n);
+  }
+  return out;
+}
+
+export function nearestRichJoint(joints: RichJoint[], point: Vec3, maxDist = 55): RichJoint | null {
+  let best: RichJoint | null = null;
+  let bestD = maxDist;
+  for (const j of joints) {
+    const d = dist(j.position, point);
+    if (d < bestD) {
+      bestD = d;
+      best = j;
+    }
+  }
+  return best;
+}
+
+export function connectorFits(kind: ConnectorKind, joint: RichJoint): boolean {
+  if (kind === "inner-corner" || kind === "outer-corner") {
+    return joint.kind === "L" || joint.kind === "T" || joint.kind === "3way";
+  }
+  if (kind === "end-2way") return joint.kind === "L";
+  if (kind === "end-3way") return joint.kind === "3way";
+  return false;
+}
+
+export function mismatchMessage(kind: ConnectorKind, joint: RichJoint | null): string {
+  const name = CONNECTOR_LABEL[kind];
+  if (!joint) return `此面不能放置${name}。請點兩支垂直相交的接點。`;
+  if (kind === "end-3way" && joint.kind !== "3way") {
+    return `此面不能放置三通端面（需要三支型材的端面接頭，現為 ${joint.kind === "L" ? "兩支 L 形" : "T 形"} 接點）。`;
+  }
+  if (kind === "end-2way" && joint.kind !== "L") {
+    return "此面不能放置雙通端面（需要兩支型材的 L 形端面接頭）。";
+  }
+  return `此面不能放置${name}。`;
+}
+
+function inwardFromMember(bar: ProfileBar, member: JointMember): Vec3 {
+  return member.atStart ? barDir(bar) : scale(barDir(bar), -1);
+}
+
+export function connectorPose(
+  kind: ConnectorKind,
+  joint: RichJoint,
+  bars: ProfileBar[],
+): { position: Vec3; axes: Vec3[] } {
+  const S = seriesSize(joint.series);
+  const members = joint.members.filter((m) => (kind.startsWith("end") ? m.isEnd : true)).slice(0, 3);
+  const axes: Vec3[] = [];
+  for (const m of members) {
+    const bar = bars.find((b) => b.id === m.barId);
+    if (!bar) continue;
+    axes.push(inwardFromMember(bar, m));
+  }
+  while (axes.length < 2) axes.push(joint.axes[axes.length] ?? [1, 0, 0]);
+
+  if (kind === "inner-corner" || kind === "outer-corner") {
+    const a = axes[0];
+    const b = axes[1];
+    const inset = S * 0.22;
+    const position = add(joint.position, scale(add(a, b), kind === "outer-corner" ? -inset : inset));
+    if (kind === "outer-corner") {
+      return { position, axes: [scale(a, -1), scale(b, -1)] };
+    }
+    return { position, axes: [a, b] };
+  }
+
+  return { position: joint.position, axes };
+}
+
+export function trimBarForEnd(bar: ProfileBar, jointPos: Vec3, size: number): ProfileBar | null {
+  const dStart = dist(bar.start, jointPos);
+  const dEnd = dist(bar.end, jointPos);
+  const dir = barDir(bar);
+  const lim = endEps(bar.series) + 8;
+  if (dStart <= dEnd && dStart < lim) {
+    const start = add(bar.start, scale(dir, size));
+    if (dist(start, bar.end) < 2) return null;
+    return { ...bar, start };
+  }
+  if (dEnd < lim) {
+    const end = add(bar.end, scale(dir, -size));
+    if (dist(bar.start, end) < 2) return null;
+    return { ...bar, end };
+  }
+  return bar;
+}
+
+export function placeConnectorAtJoint(
+  kind: ConnectorKind,
+  joint: RichJoint,
+  bars: ProfileBar[],
+  finish: Finish,
+  existing: Entity[],
+): { ok: true; connector: Connector; entities: Entity[] } | { ok: false; error: string } {
+  if (!connectorFits(kind, joint)) {
+    return { ok: false, error: mismatchMessage(kind, joint) };
+  }
+  const pose = connectorPose(kind, joint, bars);
+  const connector = makeConnector(joint.series, finish, pose.position, pose.axes, kind);
+
+  let next = existing.filter((e) => {
+    if (e.kind !== "connector") return true;
+    return dist(e.position, joint.position) > 22;
+  });
+
+  if (kind === "end-2way" || kind === "end-3way") {
+    const size = seriesSize(joint.series);
+    const ids = new Set(joint.members.filter((m) => m.isEnd).map((m) => m.barId));
+    const trimmed: Entity[] = [];
+    for (const e of next) {
+      if (e.kind !== "profile" || !ids.has(e.id)) {
+        trimmed.push(e);
+        continue;
+      }
+      const t = trimBarForEnd(e, joint.position, size);
+      if (!t) return { ok: false, error: "型材過短，無法再讓出端面連接件的位置。" };
+      trimmed.push(t);
+    }
+    next = trimmed;
+  }
+
+  return { ok: true, connector, entities: [...next, connector] };
+}
+
+export function autoInnerConnectors(
+  newBarIds: string[],
+  entities: Entity[],
+  finish: Finish,
+): Connector[] {
+  const bars = entities.filter((e): e is ProfileBar => e.kind === "profile");
+  const joints = findRichJoints(bars);
+  const idSet = new Set(newBarIds);
+  const existing = entities.filter((e): e is Connector => e.kind === "connector");
+  const out: Connector[] = [];
+
+  for (const joint of joints) {
+    if (joint.kind !== "L" && joint.kind !== "T") continue;
+    if (!joint.members.some((m) => idSet.has(m.barId))) continue;
+    if (existing.some((c) => dist(c.position, joint.position) < 22)) continue;
+    if (out.some((c) => dist(c.position, joint.position) < 22)) continue;
+    const pose = connectorPose("inner-corner", joint, bars);
+    out.push(makeConnector(joint.series, finish, pose.position, pose.axes, "inner-corner"));
+  }
+  return out;
+}
+
+export function jointHint(kind: ConnectorKind, joint: RichJoint | null): "ok" | "bad" | "none" {
+  if (!joint) return "none";
+  return connectorFits(kind, joint) ? "ok" : "bad";
+}
+
+export function axisMajor(v: Vec3): 0 | 1 | 2 {
+  return majorAxis(v);
+}
+
+export function memberCountLabel(joint: RichJoint): string {
+  if (joint.kind === "3way") return "三通";
+  if (joint.kind === "T") return "T 形";
+  return "L 形";
+}

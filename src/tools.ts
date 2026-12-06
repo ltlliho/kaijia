@@ -1,9 +1,15 @@
-import type { Vec3 } from "./types";
-import { barMid, snapAngle } from "./lib/geometry";
-import { dist } from "./lib/math";
+import type { Entity, Vec3 } from "./types";
+import { alignedAxis, barMid, snapAngle } from "./lib/geometry";
+import { dist, scale } from "./lib/math";
+import { snapEndToFace, snapToMatingFace } from "./lib/align";
+import {
+  autoInnerConnectors,
+  findRichJoints,
+  nearestRichJoint,
+  placeConnectorAtJoint,
+} from "./lib/connectors";
 import {
   findJoints,
-  makeConnector,
   makeMeasure,
   makePanel,
   nearestJoint,
@@ -15,11 +21,22 @@ import {
 } from "./lib/construction";
 import { useAppStore } from "./store";
 
+function profileBars() {
+  return useAppStore.getState().entities.filter((e) => e.kind === "profile");
+}
+
+function commitWithAutos(newIds: string[], added: Entity[]) {
+  const s = useAppStore.getState();
+  const after = [...s.entities, ...added];
+  const autos = autoInnerConnectors(newIds, after, s.finish);
+  s.addEntities([...added, ...autos]);
+}
+
 export function handleSceneClick(point: Vec3, hitId: string | null, additive: boolean): void {
   const s = useAppStore.getState();
   const { tool, params, series, finish } = s;
 
-  if (hitId && tool !== "select") {
+  if (hitId && tool !== "select" && tool !== "connector") {
     const hit = s.entities.find((e) => e.id === hitId);
     if (hit?.kind === "profile") {
       const candidates = [hit.start, hit.end, barMid(hit)];
@@ -37,6 +54,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   }
 
   if (tool === "select") {
+    if (s.gizmoActive) return;
     if (hitId) s.setSelected([hitId], additive);
     else if (!additive) s.clearSelected();
     return;
@@ -48,39 +66,70 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
   }
 
   if (tool === "connector") {
-    const bars = s.entities.filter((e) => e.kind === "profile");
-    const joints = findJoints(bars);
-    const joint = nearestJoint(joints, point, 55);
-    if (!joint) {
-      s.setToast("靠近兩支垂直相交的型材接點再點一次。");
+    const bars = profileBars();
+    const joints = findRichJoints(bars);
+    let target = point;
+    if (hitId) {
+      const hit = s.entities.find((e) => e.id === hitId);
+      if (hit?.kind === "connector") target = hit.position;
+    }
+    let site = nearestRichJoint(joints, target, 96);
+    if (hitId) {
+      const onBar = joints.filter((j) => j.members.some((m) => m.barId === hitId));
+      site = nearestRichJoint(onBar, target, 140) ?? site;
+    }
+    if (!site) {
+      const legacy = nearestJoint(findJoints(bars), target, 80);
+      if (!legacy) {
+        s.setToast("此面不能放置該連接件。請點兩支垂直相交的接點。");
+        return;
+      }
+      site = {
+        position: legacy.position,
+        series: legacy.series,
+        kind: "L",
+        members: [],
+        axes: [...legacy.axes],
+      };
+    }
+    const result = placeConnectorAtJoint(params.connectorKind, site, bars, finish, s.entities);
+    if (!result.ok) {
+      s.setToast(result.error);
       return;
     }
-    s.addEntities([makeConnector(joint.series, finish, joint.position, joint.axes)]);
-    s.setToast("已放置內置角槽");
+    s.replaceEntities(result.entities, [result.connector.id]);
+    s.setToast(`已放置${site.series} ${labelKind(params.connectorKind)}`);
     return;
   }
 
   if (tool === "length") {
     if (params.lengthMode === "axis") {
+      const dir = params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
+      const snap = snapToMatingFace(point, dir, series, profileBars(), params.outerAlign);
       const bar = placeAxisBar({
         series,
         finish,
-        origin: point,
+        origin: snap ? snap.start : point,
         axis: params.axis,
         length: params.length,
         outer: params.outerAlign,
         negative: params.negative,
+        prealigned: !!snap,
       });
-      s.addEntities([bar]);
+      commitWithAutos([bar.id], [bar]);
       return;
     }
     if (!s.draft || s.draft.tool !== "length" || !s.draft.start) {
-      s.setDraft({ tool: "length", start: point });
+      const snap = snapToMatingFace(point, alignedAxis(params.axis), series, profileBars(), params.outerAlign)
+        ?? snapToMatingFace(point, [0, 1, 0], series, profileBars(), params.outerAlign);
+      s.setDraft({ tool: "length", start: snap ? snap.start : point });
       return;
     }
-    const bar = placeTwoPointBar({ series, finish, start: s.draft.start, end: point });
+    const endSnap = snapEndToFace(s.draft.start, point, series, profileBars(), params.outerAlign);
+    const end = endSnap ? endSnap.start : point;
+    const bar = placeTwoPointBar({ series, finish, start: s.draft.start, end });
     s.setDraft(null);
-    if (bar) s.addEntities([bar]);
+    if (bar) commitWithAutos([bar.id], [bar]);
     return;
   }
 
@@ -117,7 +166,19 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
 
   if (tool === "free") {
     const draft = s.draft?.tool === "free" ? s.draft : { tool: "free" as const, points: [] as Vec3[] };
-    const points = [...draft.points, point];
+    const barsNow = profileBars();
+    let next = point;
+    if (draft.points.length === 0) {
+      const snap =
+        snapToMatingFace(point, [1, 0, 0], series, barsNow, params.outerAlign) ??
+        snapToMatingFace(point, [0, 0, 1], series, barsNow, params.outerAlign) ??
+        snapToMatingFace(point, [0, 1, 0], series, barsNow, params.outerAlign);
+      if (snap) next = snap.start;
+    } else {
+      const endSnap = snapEndToFace(draft.points[draft.points.length - 1], point, series, barsNow, params.outerAlign);
+      if (endSnap) next = endSnap.start;
+    }
+    const points = [...draft.points, next];
     if (points.length >= 2) {
       const bar = placeTwoPointBar({
         series,
@@ -125,7 +186,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
         start: points[points.length - 2],
         end: points[points.length - 1],
       });
-      if (bar) s.addEntities([bar]);
+      if (bar) commitWithAutos([bar.id], [bar]);
     }
     s.setDraft({ tool: "free", points });
     return;
@@ -139,7 +200,7 @@ export function handleSceneClick(point: Vec3, hitId: string | null, additive: bo
     const end = snapAngle(s.draft.start, point, params.angleStep);
     const bar = placeTwoPointBar({ series, finish, start: s.draft.start, end });
     s.setDraft(null);
-    if (bar) s.addEntities([bar]);
+    if (bar) commitWithAutos([bar.id], [bar]);
     return;
   }
 
@@ -194,4 +255,11 @@ export function finishFreeDraw(): void {
 
 export function placeBoxAtOrigin(): void {
   handleSceneClick([0, 0, 0], null, false);
+}
+
+function labelKind(kind: string): string {
+  if (kind === "outer-corner") return "外角碼";
+  if (kind === "end-2way") return "雙通端面";
+  if (kind === "end-3way") return "三通端面";
+  return "內角碼";
 }

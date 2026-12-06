@@ -1,17 +1,22 @@
 import { Grid, Line, OrbitControls } from "@react-three/drei";
 import { Canvas, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { snapEndToFace, snapToMatingFace } from "../lib/align";
+import { connectorFits, findRichJoints } from "../lib/connectors";
 import { findJoints } from "../lib/construction";
 import { designBounds } from "../lib/construction";
-import { snapAngle } from "../lib/geometry";
+import { alignedAxis, snapAngle } from "../lib/geometry";
 import { collectSnapPoints, nearestSnap, nearestSnapScreen, snapWorkPlane } from "../lib/snap";
 import { add, scale } from "../lib/math";
 import { useAppStore } from "../store";
 import { handleSceneClick } from "../tools";
 import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
-import type { Vec3 } from "../types";
+import { MoveGizmo } from "./Gizmo";
+import { DrawFields, HudOverlay, HudProjector } from "./Hud";
+import { SnapPlanes } from "./SnapPlanes";
+import type { ProfileBar, Vec3 } from "../types";
 
 export function Viewport() {
   return (
@@ -47,6 +52,8 @@ export function Viewport() {
       <div className="viewport-watermark" aria-hidden>
         開架
       </div>
+      <HudOverlay />
+      <DrawFields />
     </div>
   );
 }
@@ -54,27 +61,35 @@ export function Viewport() {
 function SceneBody() {
   const controls = useRef<any>(null);
   const drag = useRef({ x: 0, y: 0, down: false, moved: false });
+  const [moveOffset, setMoveOffset] = useState<number | null>(null);
   const tool = useAppStore((s) => s.tool);
   const params = useAppStore((s) => s.params);
   const entities = useAppStore((s) => s.entities);
   const hoverPoint = useAppStore((s) => s.hoverPoint);
   const viewCommand = useAppStore((s) => s.viewCommand);
+  const series = useAppStore((s) => s.series);
+  const draft = useAppStore((s) => s.draft);
   const { camera, size, gl } = useThree();
 
-  const joints = useMemo(
-    () => findJoints(entities.filter((e) => e.kind === "profile")),
+  const bars = useMemo(
+    () => entities.filter((e): e is ProfileBar => e.kind === "profile"),
     [entities],
   );
+  const joints = useMemo(() => findJoints(bars), [bars]);
+  const richJoints = useMemo(() => findRichJoints(bars), [bars]);
   const snaps = useMemo(() => {
-    const pts = collectSnapPoints(entities);
+    const pts = collectSnapPoints(entities).filter((p) => {
+      if (tool === "length" || tool === "free") return p.kind !== "corner";
+      return true;
+    });
     for (const j of joints) pts.push({ position: j.position, kind: "joint" });
+    for (const j of richJoints) pts.push({ position: j.position, kind: "joint" });
     return pts;
-  }, [entities, joints]);
+  }, [entities, joints, richJoints, tool]);
 
   useEffect(() => {
     const c = controls.current;
     if (!c) return;
-    // nonce 0 is the initial store value — do not re-apply on every entity change.
     if (viewCommand.nonce === 0) return;
     if (viewCommand.type === "reset") {
       camera.position.set(1400, 980, 1600);
@@ -99,6 +114,29 @@ function SceneBody() {
     c.update();
   }, [viewCommand, camera]);
 
+  const applyFaceSnap = (p: Vec3): Vec3 => {
+    if (tool !== "length" && tool !== "free") return p;
+    if (tool === "length" && params.lengthMode === "axis") {
+      const dir = params.negative ? scale(alignedAxis(params.axis), -1) : alignedAxis(params.axis);
+      const hit = snapToMatingFace(p, dir, series, bars, params.outerAlign);
+      return hit ? hit.start : p;
+    }
+    if (tool === "length" && params.lengthMode === "points" && draft?.tool === "length" && draft.start) {
+      const hit = snapEndToFace(draft.start, p, series, bars, params.outerAlign);
+      return hit ? hit.start : p;
+    }
+    if (tool === "free" && draft?.tool === "free" && draft.points.length > 0) {
+      const last = draft.points[draft.points.length - 1];
+      const hit = snapEndToFace(last, p, series, bars, params.outerAlign);
+      return hit ? hit.start : p;
+    }
+    const hit =
+      snapToMatingFace(p, [1, 0, 0], series, bars, params.outerAlign) ??
+      snapToMatingFace(p, [0, 0, 1], series, bars, params.outerAlign) ??
+      snapToMatingFace(p, [0, 1, 0], series, bars, params.outerAlign);
+    return hit ? hit.start : p;
+  };
+
   const resolvePoint = (raw: THREE.Vector3, ev?: { nativeEvent: PointerEvent | MouseEvent }): Vec3 => {
     const canvas = gl.domElement;
     const rect = canvas.getBoundingClientRect();
@@ -106,10 +144,11 @@ function SceneBody() {
     if (client) {
       const ox = client.clientX - rect.left;
       const oy = client.clientY - rect.top;
-      const near = nearestSnapScreen(camera, size.width, size.height, ox, oy, snaps, 16);
-      if (near) return near.position;
+      const px = tool === "connector" ? 36 : 16;
+      const near = nearestSnapScreen(camera, size.width, size.height, ox, oy, snaps, px);
+      if (near) return applyFaceSnap(near.position);
     }
-    return snapWorkPlane([raw.x, raw.y, raw.z], params.snapStep, params.workHeight);
+    return applyFaceSnap(snapWorkPlane([raw.x, raw.y, raw.z], params.snapStep, params.workHeight));
   };
 
   return (
@@ -185,7 +224,7 @@ function SceneBody() {
         <EntityMeshes
           onPick={(id, additive, point) => {
             const near = nearestSnap(point, snaps, 28);
-            handleSceneClick(near ? near.position : point, id, additive);
+            handleSceneClick(near ? applyFaceSnap(near.position) : applyFaceSnap(point), id, additive);
           }}
         />
       </group>
@@ -198,15 +237,44 @@ function SceneBody() {
       )}
 
       {tool === "connector" &&
+        richJoints.map((j, i) => {
+          const ok = connectorFits(params.connectorKind, j);
+          return (
+            <group key={`j-${i}`} position={j.position}>
+              <mesh
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSceneClick(j.position, null, false);
+                }}
+              >
+                <sphereGeometry args={[28, 12, 12]} />
+                <meshBasicMaterial colorWrite={false} depthWrite={false} />
+              </mesh>
+              <mesh>
+                <sphereGeometry args={[ok ? 14 : 11, 12, 12]} />
+                <meshBasicMaterial color={ok ? "#3F6F5B" : "#C45C5C"} transparent opacity={ok ? 0.92 : 0.5} depthTest={false} />
+              </mesh>
+            </group>
+          );
+        })}
+      {tool === "connector" &&
+        richJoints.length === 0 &&
         joints.map((j, i) => (
-          <mesh key={`j-${i}`} position={j.position}>
+          <mesh key={`lj-${i}`} position={j.position}>
             <sphereGeometry args={[6, 10, 10]} />
             <meshBasicMaterial color="#C47A3A" transparent opacity={0.85} />
           </mesh>
         ))}
 
+      <SnapPlanes />
       <DraftGhost />
       <SceneDimensions />
+      <MoveGizmo onOffset={setMoveOffset} />
+      <HudProjector dragOffset={moveOffset} />
     </>
   );
 }
