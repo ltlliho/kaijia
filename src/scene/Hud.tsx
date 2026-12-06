@@ -3,7 +3,7 @@ import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { DimSpec } from "../lib/dimensions";
 import { heightDim, lengthDim, profileReferenceDims, segmentDims } from "../lib/dimensions";
-import { entityAnchor } from "../lib/align";
+import { axisDirFromFace, entityAnchor } from "../lib/align";
 import { add, dist, mid, scale } from "../lib/math";
 import { useAppStore } from "../store";
 import type { ProfileBar, Vec3 } from "../types";
@@ -23,6 +23,7 @@ export function HudProjector({
   const tool = useAppStore((s) => s.tool);
   const draft = useAppStore((s) => s.draft);
   const hover = useAppStore((s) => s.hoverPoint);
+  const hoverFace = useAppStore((s) => s.hoverFace);
   const params = useAppStore((s) => s.params);
 
   const specs = useMemo(() => {
@@ -50,8 +51,8 @@ export function HudProjector({
     }
 
     if (tool === "length" && params.lengthMode === "axis" && hover) {
-      const dir: Vec3 = params.axis === "x" ? [1, 0, 0] : params.axis === "y" ? [0, 1, 0] : [0, 0, 1];
-      const end = add(hover, scale(dir, params.length * (params.negative ? -1 : 1)));
+      const dir = axisDirFromFace(params.axis, params.negative, hoverFace?.normal);
+      const end = add(hover, scale(dir, params.length));
       const L = lengthDim("place-L", hover, end, 36);
       if (L) out.push(L);
       const y = Math.min(hover[1], end[1]);
@@ -69,7 +70,7 @@ export function HudProjector({
     }
 
     return out;
-  }, [entities, selectedIds, tool, draft, hover, params]);
+  }, [entities, selectedIds, tool, draft, hover, hoverFace, params]);
 
   useFrame(() => {
     const items: OverlayItem[] = [];
@@ -165,52 +166,3 @@ export function HudOverlay() {
   );
 }
 
-export function DrawFields() {
-  const tool = useAppStore((s) => s.tool);
-  const params = useAppStore((s) => s.params);
-  const setParams = useAppStore((s) => s.setParams);
-  const draft = useAppStore((s) => s.draft);
-  const hover = useAppStore((s) => s.hoverPoint);
-
-  if (tool !== "length" && tool !== "free") return null;
-
-  let live: number | null = null;
-  if (tool === "length" && params.lengthMode === "axis") live = params.length;
-  if (tool === "length" && params.lengthMode === "points" && draft?.tool === "length" && draft.start && hover) {
-    live = dist(draft.start, hover);
-  }
-  if (tool === "free" && draft?.tool === "free" && draft.points.length > 0 && hover) {
-    live = dist(draft.points[draft.points.length - 1], hover);
-  }
-
-  return (
-    <div className="draw-fields">
-      <label>
-        長度
-        <input
-          id="kaijia-field-length"
-          type="number"
-          step={0.1}
-          min={1}
-          value={params.length}
-          onChange={(e) => setParams({ length: Number(e.target.value) || 0 })}
-        />
-        mm
-      </label>
-      <label>
-        標高
-        <input
-          id="kaijia-field-height"
-          type="number"
-          step={0.1}
-          min={0}
-          value={params.workHeight}
-          onChange={(e) => setParams({ workHeight: Number(e.target.value) || 0 })}
-        />
-        mm
-      </label>
-      {live != null && <span className="live-len">目前 {live.toFixed(1)} mm</span>}
-      <span className="hint-inline">Tab 切換欄位</span>
-    </div>
-  );
-}

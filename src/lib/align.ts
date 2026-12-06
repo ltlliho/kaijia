@@ -1,5 +1,5 @@
-import type { ProfileBar, ProfileFace, Series, Vec3 } from "../types";
-import { barAABB, barDir, barLength, barMid, seriesSize } from "./geometry";
+import type { Axis, ProfileBar, ProfileFace, Series, Vec3 } from "../types";
+import { alignedAxis, barAABB, barDir, barLength, barMid, seriesSize } from "./geometry";
 import { add, dot, majorAxis, orthonormal, scale, sub } from "./math";
 
 export type { ProfileFace };
@@ -108,6 +108,24 @@ export function raycastProfileFaces(
     }
   }
   return best;
+}
+
+/**
+ * Extrusion for 單支 along an axis. On a profile face whose normal is along
+ * that axis, go outward from the face so 反向 is automatic.
+ */
+export function axisDirFromFace(axis: Axis, negative: boolean, faceNormal?: Vec3 | null): Vec3 {
+  const base = alignedAxis(axis);
+  if (faceNormal && Math.abs(dot(base, faceNormal)) > 0.7) {
+    return scale(base, Math.sign(dot(base, faceNormal)) || 1);
+  }
+  return negative ? scale(base, -1) : base;
+}
+
+export function negativeFromFace(axis: Axis, faceNormal: Vec3 | null | undefined, fallback: boolean): boolean {
+  const base = alignedAxis(axis);
+  if (!faceNormal || Math.abs(dot(base, faceNormal)) < 0.7) return fallback;
+  return dot(base, faceNormal) < 0;
 }
 
 /**
