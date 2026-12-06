@@ -237,8 +237,10 @@ function innerSlotPose(
 
   const origin = slotFloorOrigin(alongA, alongB, nA, nB, floor);
 
+  // Leg along bar A, thickness along nA (into A's slot toward B) so the L
+  // sits on both inner slot floors, centred on the slot, not on an outer face.
   const ax0 = alongBarInside(barA, origin);
-  const ax1 = alongBarInside(barB, origin);
+  const ax1 = Math.abs(dot(nA, ax0)) > 0.7 ? alongBarInside(barB, origin) : nA;
   return { position: origin, axes: [ax0, ax1] };
 }
 

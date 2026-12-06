@@ -21,7 +21,12 @@ const SELECT = "#3F6F5B";
 export function EntityMeshes({
   onPick,
 }: {
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
+  onPick: (
+    id: string,
+    additive: boolean,
+    point: [number, number, number],
+    ev?: { nativeEvent: PointerEvent | MouseEvent },
+  ) => void;
 }) {
   const entities = useAppStore((s) => s.entities);
   const selected = useAppStore((s) => s.selectedIds);
@@ -56,7 +61,12 @@ function ProfileMesh({
 }: {
   bar: ProfileBar;
   selected: boolean;
-  onPick: (id: string, additive: boolean, point: [number, number, number]) => void;
+  onPick: (
+    id: string,
+    additive: boolean,
+    point: [number, number, number],
+    ev?: { nativeEvent: PointerEvent | MouseEvent },
+  ) => void;
 }) {
   const L = barLength(bar);
   const s = seriesSize(bar.series);
@@ -64,13 +74,23 @@ function ProfileMesh({
   const quat = useMemo(() => barQuaternion(bar), [bar.start, bar.end]);
   const midPt = barMid(bar);
   const mat = finishParams(bar.finish);
-  const pick = (ev: { stopPropagation: () => void; nativeEvent: { shiftKey: boolean }; point: THREE.Vector3 }) => {
+  const pick = (ev: {
+    stopPropagation: () => void;
+    nativeEvent: PointerEvent | MouseEvent;
+    point: THREE.Vector3;
+  }) => {
     ev.stopPropagation();
-    onPick(bar.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z]);
+    onPick(bar.id, ev.nativeEvent.shiftKey, [ev.point.x, ev.point.y, ev.point.z], ev);
   };
 
   return (
-    <group position={midPt} quaternion={quat}>
+    <group
+      position={midPt}
+      quaternion={quat}
+      onPointerDown={(e) => {
+        if (e.button === 0) e.stopPropagation();
+      }}
+    >
       <mesh geometry={geo} castShadow receiveShadow onClick={pick}>
         <meshStandardMaterial
           color={selected ? SELECT : mat.color}

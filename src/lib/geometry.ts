@@ -24,16 +24,19 @@ export function slotMetrics(series: Series): {
   const size = seriesSize(series);
   const k = size / 40;
   const opening = 8.2 * k;
+  const tInner = 12.2 * k;
+  const lip = 2.2 * k;
   const depth = 10.6 * k;
-  const thickness = Math.max(2.0, 2.6 * k);
+  // Insert from the profile end into the T-cavity (wider than the mouth).
+  const thickness = Math.max(4.2, depth - lip - 0.8 * k);
   return {
     size,
     opening,
     depth,
     thickness,
-    width: opening * 0.9,
-    leg: 30 * k,
-    holeR: Math.max(1.5, 2.1 * k),
+    width: tInner * 0.92,
+    leg: 32 * k,
+    holeR: Math.max(1.8, 2.4 * k),
     floorFromCenter: size / 2 - depth,
   };
 }
@@ -262,17 +265,19 @@ function plateWithHoles(w: number, h: number, t: number, holes: { x: number; y: 
  * centred on the slot, original procedural mesh only.
  */
 export function innerSlotGeometry(series: Series): THREE.BufferGeometry {
-  const key = `slot:${series}`;
+  const key = `slot3:${series}`;
   const hit = bracketCache.get(key);
   if (hit) return hit.clone();
 
   const m = slotMetrics(series);
   const { width, thickness: t, leg, holeR } = m;
   const holes = [
-    { x: leg * 0.32, y: width / 2, r: holeR },
-    { x: leg * 0.68, y: width / 2, r: holeR },
+    { x: leg * 0.34, y: width / 2, r: holeR },
+    { x: leg * 0.72, y: width / 2, r: holeR },
   ];
 
+  // Narrow in-slot L: thickness sits on each slot floor, width centred on the
+  // T-cavity so both legs lock 固定在中間 of the two inner slots.
   const g1 = plateWithHoles(leg, width, t, holes);
   g1.rotateX(-Math.PI / 2);
   g1.translate(0, 0, width / 2);

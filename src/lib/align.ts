@@ -1,16 +1,13 @@
-import type { ProfileBar, Series, Vec3 } from "../types";
+import type { ProfileBar, ProfileFace, Series, Vec3 } from "../types";
 import { barAABB, barDir, barLength, barMid, seriesSize } from "./geometry";
 import { add, dot, majorAxis, orthonormal, scale, sub } from "./math";
 
-export interface ProfileFace {
-  barId: string;
-  series: Series;
-  origin: Vec3;
-  normal: Vec3;
-  u: Vec3;
-  v: Vec3;
-  halfU: number;
-  halfV: number;
+export type { ProfileFace };
+
+export interface FaceHit {
+  point: Vec3;
+  face: ProfileFace;
+  t: number;
 }
 
 export interface FaceSnap {
@@ -61,8 +58,100 @@ export function collectFaces(bars: ProfileBar[]): ProfileFace[] {
         halfV: h,
       });
     }
+    faces.push({
+      barId: bar.id,
+      series: bar.series,
+      origin: bar.start,
+      normal: scale(dir, -1),
+      u: a,
+      v: b,
+      halfU: h,
+      halfV: h,
+    });
+    faces.push({
+      barId: bar.id,
+      series: bar.series,
+      origin: bar.end,
+      normal: dir,
+      u: a,
+      v: b,
+      halfU: h,
+      halfV: h,
+    });
   }
   return faces;
+}
+
+/** Ray vs the six faces of every profile. Closest front-facing hit wins. */
+export function raycastProfileFaces(
+  origin: Vec3,
+  direction: Vec3,
+  faces: ProfileFace[],
+): FaceHit | null {
+  let best: FaceHit | null = null;
+  for (const face of faces) {
+    const denom = dot(direction, face.normal);
+    if (Math.abs(denom) < 1e-8) continue;
+    const t = dot(sub(face.origin, origin), face.normal) / denom;
+    if (t < 0.5) continue;
+    const point = add(origin, scale(direction, t));
+    const d = sub(point, face.origin);
+    if (Math.abs(dot(d, face.u)) > face.halfU + 0.6) continue;
+    if (Math.abs(dot(d, face.v)) > face.halfV + 0.6) continue;
+    const front = denom < 0;
+    if (
+      !best ||
+      t < best.t - 0.05 ||
+      (Math.abs(t - best.t) < 0.05 && front && dot(direction, best.face.normal) >= 0)
+    ) {
+      best = { point, face, t };
+    }
+  }
+  return best;
+}
+
+/**
+ * Place a new bar flush on the hovered face at the exact hit.
+ * Point snaps must not run after this — the hit location is the attachment.
+ */
+export function placementOnFace(
+  hit: Vec3,
+  face: ProfileFace,
+  host: ProfileBar,
+  series: Series,
+  dir: Vec3,
+  outer: boolean,
+): Vec3 {
+  const sNew = seriesSize(series);
+  const placeAxis = majorAxis(dir);
+  const faceAxis = majorAxis(face.normal);
+  const hostAxis = majorAxis(barDir(host));
+  const start: Vec3 = [hit[0], hit[1], hit[2]];
+  const nSign = face.normal[faceAxis] >= 0 ? 1 : -1;
+  const alongNormal = Math.abs(dot(dir, face.normal)) > 0.7;
+
+  if (alongNormal) {
+    start[faceAxis] = face.origin[faceAxis];
+  } else {
+    start[faceAxis] = face.origin[faceAxis] + nSign * (sNew / 2);
+  }
+
+  if (outer) {
+    const aabb = barAABB(host);
+    for (const i of [0, 1, 2] as const) {
+      if (i === placeAxis || i === faceAxis || i === hostAxis) continue;
+      const hostSpan = aabb.max[i] - aabb.min[i];
+      const hostCenter = (aabb.min[i] + aabb.max[i]) / 2;
+      if (Math.abs(sNew - hostSpan) < 0.6) {
+        start[i] = hostCenter;
+      } else {
+        const toMin = Math.abs(hit[i] - aabb.min[i]);
+        const toMax = Math.abs(hit[i] - aabb.max[i]);
+        start[i] = toMin <= toMax ? aabb.min[i] + sNew / 2 : aabb.max[i] - sNew / 2;
+      }
+    }
+  }
+  return start;
 }
 
 function onFace(face: ProfileFace, point: Vec3, marginU: number, marginV: number): boolean {

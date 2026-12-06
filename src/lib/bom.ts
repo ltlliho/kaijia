@@ -1,5 +1,5 @@
 import type { BomRow, Entity } from "../types";
-import { FINISH_LABEL, TAOBAO_NOTE } from "../types";
+import { CONNECTOR_LABEL, FINISH_LABEL, TAOBAO_NOTE } from "../types";
 import { barLength, seriesSize } from "./geometry";
 import { roundMm } from "./math";
 
@@ -42,14 +42,7 @@ export function computeBom(entities: Entity[]): BomRow[] {
         order: dir ? 1 : 2,
       });
     } else if (e.kind === "connector") {
-      const label =
-        e.type === "outer-corner"
-          ? "外角碼"
-          : e.type === "end-2way"
-            ? "雙通端面"
-            : e.type === "end-3way"
-              ? "三通端面"
-              : "內置角槽";
+      const label = CONNECTOR_LABEL[e.type] ?? CONNECTOR_LABEL["inner-corner"];
       add(`c:${e.series}:${e.type}:${e.finish}`, {
         name: `${e.series} ${label}`,
         spec: `${e.series}／幾何示意`,

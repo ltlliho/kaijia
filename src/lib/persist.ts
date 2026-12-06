@@ -42,7 +42,16 @@ export function parseDesignFile(raw: unknown): Design {
     if (!KINDS.has((e as Entity).kind)) continue;
     if ((e as Entity).kind === "connector") {
       const c = e as Entity & { type?: string; axes?: unknown };
-      const type = CONNECTOR_KINDS.has(c.type as ConnectorKind) ? (c.type as ConnectorKind) : "inner-corner";
+      const rawType = String(c.type ?? "");
+      const type: ConnectorKind = CONNECTOR_KINDS.has(rawType as ConnectorKind)
+        ? (rawType as ConnectorKind)
+        : rawType.includes("外角")
+          ? "outer-corner"
+          : rawType.includes("三通")
+            ? "end-3way"
+            : rawType.includes("雙通") || rawType.includes("双通")
+              ? "end-2way"
+              : "inner-corner";
       const axes = Array.isArray(c.axes) ? c.axes : [[1, 0, 0], [0, 1, 0]];
       entities.push({ ...c, kind: "connector", type, axes } as Entity);
       continue;
