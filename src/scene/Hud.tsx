@@ -108,7 +108,7 @@ export function HudOverlay() {
   const commitEdit = (raw: string, edit: DimEdit) => {
     const n = Number(String(raw).replace(/[^\d.-]/g, ""));
     setEditing(null);
-    if (!Number.isFinite(n) || n <= 0) return;
+    if (!Number.isFinite(n) || n < 0) return;
     const s = useAppStore.getState();
     s.commit(applyReferenceEdit(s.entities, edit, n));
   };

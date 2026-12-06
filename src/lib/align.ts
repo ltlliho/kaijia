@@ -1,6 +1,6 @@
-import type { Axis, ProfileBar, ProfileFace, Series, Vec3 } from "../types";
-import { alignedAxis, barAABB, barDir, barLength, barMid, seriesSize } from "./geometry";
-import { add, dot, majorAxis, orthonormal, scale, sub } from "./math";
+import type { Axis, Connector, Entity, ProfileBar, ProfileFace, Series, Vec3 } from "../types";
+import { alignedAxis, barAABB, barDir, barLength, barMid, closestPointOnBar, seriesSize } from "./geometry";
+import { add, dist, dot, majorAxis, orthonormal, scale, sub } from "./math";
 
 export type { ProfileFace };
 
@@ -336,6 +336,29 @@ export function translateEntityDelta<T extends { kind: string }>(
     return { ...e, position: addP(e.position!) };
   }
   return entity;
+}
+
+export function connectorTouchesBar(connector: Connector, bar: ProfileBar): boolean {
+  const p = closestPointOnBar(bar, connector.position);
+  return dist(p, connector.position) <= seriesSize(bar.series) * 0.8 + 10;
+}
+
+/** Move selected bars (and any connectors seated on them) by `delta`. */
+export function translateSelectionWithFollowers(
+  entities: Entity[],
+  selectedIds: Iterable<string>,
+  delta: Vec3,
+): Entity[] {
+  const ids = new Set(selectedIds);
+  if (Math.abs(delta[0]) + Math.abs(delta[1]) + Math.abs(delta[2]) < 1e-9) return entities;
+  const movingBars = entities.filter((e): e is ProfileBar => e.kind === "profile" && ids.has(e.id));
+  const follow = new Set(ids);
+  for (const e of entities) {
+    if (e.kind !== "connector") continue;
+    if (ids.has(e.id)) continue;
+    if (movingBars.some((b) => connectorTouchesBar(e, b))) follow.add(e.id);
+  }
+  return entities.map((e) => (follow.has(e.id) ? translateEntityDelta(e, delta) : e));
 }
 
 export function snapMoveDelta(

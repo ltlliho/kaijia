@@ -11,7 +11,7 @@ import { collectSnapPoints, nearestSnapScreen, snapWorkPlane } from "../lib/snap
 import { add, intersectYPlane, scale } from "../lib/math";
 import { useAppStore } from "../store";
 import { handleContactSite, handleSceneClick } from "../tools";
-import { ContactBands } from "./ContactBands";
+import { ContactBands, sitesNearPointer } from "./ContactBands";
 import { SceneDimensions } from "./Dimensions";
 import { EntityMeshes } from "./Entities";
 import { MoveGizmo } from "./Gizmo";
@@ -197,10 +197,42 @@ function SceneBody() {
     };
   };
 
+  const pickContactSiteAt = (
+    client: PointerEvent | MouseEvent,
+    faceBarId: string | null,
+    point: Vec3,
+  ) => {
+    const connectors = entities.filter((ent): ent is Connector => ent.kind === "connector");
+    const all = findContactSites(bars, connectors);
+    const sites = sitesNearPointer(all, faceBarId, point);
+    const v = new THREE.Vector3();
+    const rect = gl.domElement.getBoundingClientRect();
+    const ox = client.clientX - rect.left;
+    const oy = client.clientY - rect.top;
+    let best = null as (typeof sites)[number] | null;
+    let bestD = 52;
+    for (const site of sites) {
+      for (const p of site.pickPoints) {
+        v.set(p[0], p[1], p[2]).project(camera);
+        if (v.z > 1) continue;
+        const px = (v.x * 0.5 + 0.5) * rect.width;
+        const py = (-v.y * 0.5 + 0.5) * rect.height;
+        const d = Math.hypot(px - ox, py - oy);
+        if (d < bestD) {
+          bestD = d;
+          best = site;
+        }
+      }
+    }
+    return best;
+  };
+
   const applyHover = (client: PointerEvent | MouseEvent) => {
     const picked = pickScene(client);
-    useAppStore.getState().setHoverPoint(picked.point, picked.face);
-    return picked;
+    const site =
+      tool === "connector" ? pickContactSiteAt(client, picked.face?.barId ?? picked.hitId, picked.point) : null;
+    useAppStore.getState().setHoverPoint(picked.point, picked.face, site?.id ?? null);
+    return { ...picked, site };
   };
 
   const dispatchClick = (point: Vec3, hitId: string | null, additive: boolean) => {
@@ -232,30 +264,11 @@ function SceneBody() {
       }
       const picked = applyHover(e);
       if (tool === "connector") {
-        const connectors = entities.filter((ent): ent is Connector => ent.kind === "connector");
-        const sites = findContactSites(bars, connectors);
-        const v = new THREE.Vector3();
-        let best = null as (typeof sites)[number] | null;
-        let bestD = 48;
-        const rect = el.getBoundingClientRect();
-        for (const site of sites) {
-          v.set(site.position[0], site.position[1], site.position[2]).project(camera);
-          if (v.z > 1) continue;
-          const px = (v.x * 0.5 + 0.5) * rect.width;
-          const py = (-v.y * 0.5 + 0.5) * rect.height;
-          const ox = e.clientX - rect.left;
-          const oy = e.clientY - rect.top;
-          const d = Math.hypot(px - ox, py - oy);
-          if (d < bestD) {
-            bestD = d;
-            best = site;
-          }
-        }
-        if (best) {
+        if (picked.site) {
           const t = performance.now();
           if (t - clickLock.current < 80) return;
           clickLock.current = t;
-          handleContactSite(best);
+          handleContactSite(picked.site);
           return;
         }
       }
@@ -314,7 +327,7 @@ function SceneBody() {
 
       <EntityMeshes />
 
-      {hoverPoint && tool !== "select" && (
+      {hoverPoint && tool !== "select" && tool !== "connector" && (
         <mesh position={hoverPoint}>
           <sphereGeometry args={[4.5, 12, 12]} />
           <meshBasicMaterial color="#3F6F5B" />
